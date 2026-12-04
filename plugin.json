@@ -1,7 +1,7 @@
 {
   "id": "transcription",
   "name": "Call Transcription",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Live transcripts of your calls, using a Whisper server you host yourself.",
   "main": "main.js",
   "audio": true,
@@ -13,18 +13,31 @@
   ],
   "settings": [
     {
+      "key": "serverEnabled",
+      "type": "boolean",
+      "label": "Use the speech-to-text server",
+      "default": true,
+      "help": "Off: no audio is sent to it. With the second server off too, calls are not transcribed."
+    },
+    {
       "key": "server",
       "type": "text",
       "label": "Speech-to-text server",
       "default": "http://127.0.0.1:8787",
       "placeholder": "http://host:port",
-      "help": "Address and port of the server that runs the Whisper model."
+      "help": "Address and port of the server that runs the Whisper model.",
+      "showIf": {
+        "serverEnabled": true
+      }
     },
     {
       "key": "endpoint",
       "type": "text",
       "label": "Endpoint",
-      "default": "/transcribe"
+      "default": "/transcribe",
+      "showIf": {
+        "serverEnabled": true
+      }
     },
     {
       "key": "api",
@@ -40,7 +53,10 @@
           "value": "openai",
           "label": "OpenAI style (/v1/audio/transcriptions, file upload)"
         }
-      ]
+      ],
+      "showIf": {
+        "serverEnabled": true
+      }
     },
     {
       "key": "model",
@@ -48,21 +64,28 @@
       "label": "Model name (OpenAI style only)",
       "default": "whisper-1",
       "showIf": {
-        "api": "openai"
+        "api": "openai",
+        "serverEnabled": true
       }
     },
     {
       "key": "authHeader",
       "type": "text",
       "label": "Secret header name (blank if the server needs none)",
-      "default": "x-local-secret"
+      "default": "x-local-secret",
+      "showIf": {
+        "serverEnabled": true
+      }
     },
     {
       "key": "authValue",
       "type": "password",
       "label": "Secret",
       "default": "",
-      "help": "Kept in this computer's Sangoma Phone profile."
+      "help": "Kept in this computer's Sangoma Phone profile.",
+      "showIf": {
+        "serverEnabled": true
+      }
     },
     {
       "key": "language",
@@ -76,9 +99,9 @@
     {
       "key": "fallbackEnabled",
       "type": "boolean",
-      "label": "Use a second server when the first can't be reached",
+      "label": "Use a second server",
       "default": false,
-      "help": "The first server is tried again every 30 seconds."
+      "help": "Used when the first server can't be reached (it is tried again every 30 seconds), or on its own when the first is switched off."
     },
     {
       "key": "fallbackServer",

@@ -4,7 +4,7 @@
 'use strict';
 const { Segmenter, wav } = require('./lib/segmenter');
 const { Store } = require('./lib/store');
-const { createClient } = require('./lib/servers');
+const { createClient, anyServer } = require('./lib/servers');
 
 const SPEAKER = { local: 'You', remote: 'Caller' };
 // A page with lines of text, drawn in the colour of the app's own navigation icons.
@@ -100,6 +100,7 @@ module.exports = {
       const entry = live.get(callId);
       if (!entry) return;
       entry.audioAt = Date.now();
+      if (!anyServer(api.settings.get())) return;  // both servers switched off: the audio goes nowhere
       entry.segmenters[channel].push(pcm);
     });
     api.handle('state', snapshot);

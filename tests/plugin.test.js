@@ -114,3 +114,26 @@ test('servers: the second server takes over when the first is away, and the firs
   settings.fallbackEnabled = false; mainUp = false;
   await assert.rejects(() => c.transcribe(pcm), /can't be reached/, 'without a second server the failure is reported');
 });
+
+test('servers: either server can be switched off; with both off nothing is sent', async () => {
+  const { createClient, anyServer } = require('../lib/servers');
+  const calls = [];
+  const fetchImpl = async url => { calls.push(url); return { ok: true, json: async () => ({ text: url.startsWith('http://main') ? 'main' : 'second' }) }; };
+  const settings = { serverEnabled: false, server: 'http://main:8790', endpoint: '/transcribe', api: 'raw',
+    fallbackEnabled: true, fallbackServer: 'http://second:8787', fallbackEndpoint: '/transcribe', fallbackApi: 'raw' };
+  const c = createClient(() => settings, { fetchImpl });
+  const pcm = new Int16Array(1600);
+  assert.equal(await c.transcribe(pcm), 'second');
+  assert.deepEqual(calls, ['http://second:8787/transcribe'], 'the switched-off server is not tried');
+  assert.equal(c.status().mainOff, true);
+  assert.equal(c.status().off, false);
+  settings.serverEnabled = true; settings.fallbackEnabled = false;
+  assert.equal(await c.transcribe(pcm), 'main');
+  settings.serverEnabled = false;
+  assert.equal(anyServer(settings), false);
+  assert.equal(c.status().off, true);
+  calls.length = 0;
+  await assert.rejects(() => c.transcribe(pcm), /switched off/);
+  assert.deepEqual(calls, []);
+  assert.equal(anyServer({ server: 'http://main:8790' }), true, 'older settings without the switch: on');
+});
