@@ -137,3 +137,93 @@ test('servers: either server can be switched off; with both off nothing is sent'
   assert.deepEqual(calls, []);
   assert.equal(anyServer({ server: 'http://main:8790' }), true, 'older settings without the switch: on');
 });
+
+test('servers: inUse names the server the next utterance goes to', async () => {
+  const { createClient } = require('../lib/servers');
+  let mainUp = true;
+  const fetchImpl = async url => {
+    if (url.startsWith('http://main') && !mainUp) throw new Error('fetch failed');
+    return { ok: true, json: async () => ({ text: 'x' }) };
+  };
+  const settings = { server: 'http://main:8790', endpoint: '/transcribe', api: 'raw', fallbackEnabled: true, fallbackServer: 'http://second:8787', fallbackEndpoint: '/transcribe', fallbackApi: 'raw' };
+  const c = createClient(() => settings, { fetchImpl });
+  const names = () => c.inUse().map(t => t.server);
+  assert.deepEqual(names(), ['http://main:8790'], 'the main server while it works');
+  mainUp = false;
+  await c.transcribe(new Int16Array(1600));
+  assert.deepEqual(names(), ['http://second:8787'], 'the second one while the main one is away');
+  settings.serverEnabled = false;
+  assert.deepEqual(names(), ['http://second:8787']);
+  settings.fallbackEnabled = false;
+  assert.deepEqual(names(), [], 'none with both off');
+});
+
+const settle = ms => new Promise(r => setTimeout(r, ms));
+
+test('holds: the server hears when a call rings, again while it lasts, and when it is over', async () => {
+  const { createHolds } = require('../lib/holds');
+  const sent = [];
+  const fetchImpl = async (url, o) => { sent.push(`${o.method} ${url} ${JSON.stringify(o.headers)}`); return { ok: true, status: 200 }; };
+  const servers = [{ server: 'http://a:1/', api: 'raw', authHeader: 'x-local-secret', authValue: 's' }, { server: 'http://o:2', api: 'openai' }];
+  const h = createHolds(() => servers, { fetchImpl, every: 20 });
+  h.start('7 1'); h.start('7 1');
+  assert.deepEqual(sent, ['PUT http://a:1/calls/7%201 {"x-local-secret":"s"}'], 'once per call; OpenAI-style servers are left out');
+  await settle(70);
+  assert.ok(sent.length >= 3 && sent.every(l => l.startsWith('PUT http://a:1/')), 'repeated while the call goes on');
+  await h.end('7 1', { unload: true });
+  assert.equal(sent.at(-1), 'DELETE http://a:1/calls/7%201?unload=1 {"x-local-secret":"s"}');
+  const n = sent.length;
+  await settle(50);
+  assert.equal(sent.length, n, 'nothing more once no call is left');
+  await h.end('7 1');
+  assert.equal(sent.length, n, 'a call is let go once');
+});
+
+test('holds: a server without /calls is named once in the log and otherwise left alone', async () => {
+  const { createHolds } = require('../lib/holds');
+  const logs = [];
+  const h = createHolds(() => [{ server: 'http://a', api: 'raw' }], { fetchImpl: async () => ({ ok: false, status: 404 }), log: m => logs.push(m) });
+  h.start('1'); h.start('2');
+  await h.end('1'); await h.end('2', { unload: true });
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /http:\/\/a\/calls answered 404/);
+});
+
+test('plugin: the model is asked for when a call rings, and let go after a call nobody answered', async () => {
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, o) => {
+    sent.push(`${o.method} ${url.replace('http://asr:8787', '')}`);
+    return { ok: true, status: 200, json: async () => ({ text: 'hello' }) };
+  };
+  const { EventEmitter } = require('node:events');
+  const calls = new EventEmitter(), audio = new EventEmitter();
+  const settings = { serverEnabled: false, server: '', fallbackEnabled: true, fallbackServer: 'http://asr:8787', fallbackEndpoint: '/transcribe', fallbackApi: 'raw', saveLocally: false, memoryPercent: 2 };
+  const api = {
+    settings: { get: () => settings, onChange() {} }, calls: { on: (n, f) => calls.on(n, f), list: () => [] },
+    audio: { on: f => audio.on('pcm', f) }, handle() {}, onAction() {}, send() {}, log() {}, system: { totalMemory: 1e9 },
+  };
+  const plugin = require('../main');
+  try {
+    plugin.activate(api);
+    // a call that rings and is never answered
+    calls.emit('start', { id: '1', state: 'ringing' });
+    calls.emit('end', { id: '1', state: 'ended' });
+    // an answered call, and a second call ringing during it that nobody takes
+    calls.emit('start', { id: '2', state: 'ringing' });
+    calls.emit('update', { id: '2', state: 'onThePhone' });
+    calls.emit('start', { id: '3', state: 'ringing' });
+    calls.emit('end', { id: '3', state: 'ended' });
+    audio.emit('pcm', { callId: '2', channel: 'remote', pcm: new Int16Array(16 * 1000).fill(3000) });  // a second of speech
+    calls.emit('end', { id: '2', state: 'ended' });
+    await settle(50);
+    assert.deepEqual(sent, [
+      'PUT /calls/1', 'DELETE /calls/1?unload=1',
+      'PUT /calls/2', 'PUT /calls/3', 'DELETE /calls/3?unload=1',
+      'POST /transcribe', 'DELETE /calls/2',  // let go only after its last words, and without unloading
+    ]);
+  } finally {
+    plugin.deactivate();
+    globalThis.fetch = realFetch;
+  }
+});

@@ -5,11 +5,12 @@
 const { Segmenter, wav } = require('./lib/segmenter');
 const { Store } = require('./lib/store');
 const { createClient, anyServer } = require('./lib/servers');
+const { createHolds } = require('./lib/holds');
 
 const SPEAKER = { local: 'You', remote: 'Caller' };
 // A page with lines of text, drawn in the colour of the app's own navigation icons.
 const ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h4"/></svg>';
-let api, store, client, win = null;
+let api, store, client, holds, win = null;
 const live = new Map();   // call id -> { conversation, segmenters: { local, remote }, pending }
 let queue = Promise.resolve();
 let lastError = null;
@@ -76,6 +77,7 @@ function endCall(call) {
   for (const s of Object.values(entry.segmenters)) s.flush();
   live.delete(call.id);
   queue = queue.then(() => {
+    holds.end(call.id);  // its last words are in: the server can let the model go when it likes
     if (entry.conversation.lines.length) store.end(entry.conversation, call.endedAt || Date.now());
     else store.remove(entry.conversation.id);  // answered, but nothing was said
     refresh();
@@ -88,14 +90,20 @@ module.exports = {
     api = pluginApi;
     store = new Store(storeOptions(api.settings.get()));
     client = createClient(() => api.settings.get());
+    // The server is told when a call rings, so the model is ready before anyone speaks; and when it
+    // ends, so the model can go after a call nobody answered (lib/holds.js).
+    holds = createHolds(() => client.inUse(), { log: (...a) => api.log(...a) });
     api.settings.onChange(s => { try { store.configure(storeOptions(s)); lastError = null; } catch (e) { lastError = `Can't use the folder: ${e.message}`; } refresh(); });
-    api.calls.on('start', startCall);
+    api.calls.on('start', call => { holds.start(call.id); startCall(call); });
     api.calls.on('update', call => {
       startCall(call);  // answered now?
       const entry = live.get(call.id);
       if (entry) { Object.assign(entry.conversation, { number: call.number || entry.conversation.number, display: call.display || entry.conversation.display }); refresh(); }
     });
-    api.calls.on('end', endCall);
+    api.calls.on('end', call => {
+      if (!live.has(call.id)) holds.end(call.id, { unload: true });  // never answered
+      endCall(call);
+    });
     api.audio.on(({ callId, channel, pcm }) => {
       const entry = live.get(callId);
       if (!entry) return;
@@ -108,7 +116,7 @@ module.exports = {
     // The page can't write to the clipboard itself (the app only grants pages media permissions).
     api.handle('copy', text => { require('electron').clipboard.writeText(String(text)); return true; });
     api.onAction('open', openWindow);
-    for (const call of api.calls.list ? api.calls.list() : []) startCall(call);  // switched on during a call
+    for (const call of api.calls.list ? api.calls.list() : []) { holds.start(call.id); startCall(call); }  // switched on during a call
     watchdog = setInterval(() => { if (live.size) refresh(); }, 5000);
     // The call in progress (the app's own call list with hold, transfer, merge, hang up...) stays in view
     // above the transcript. For a transfer the app's dialer is needed, so the page steps aside meanwhile.
@@ -118,5 +126,5 @@ module.exports = {
         pin: { selector: '.calls', when: '.callRow, .CallRow, .incomingCallRow', stepAsideFor: '.dialer .dialButton.transfer' } });
     }
   },
-  deactivate() { clearInterval(watchdog); for (const id of [...live.keys()]) endCall({ id, endedAt: Date.now() }); },
+  deactivate() { clearInterval(watchdog); for (const id of [...live.keys()]) endCall({ id, endedAt: Date.now() }); holds.endAll(); },
 };

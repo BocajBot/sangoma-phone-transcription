@@ -55,6 +55,22 @@ uv run server/asr_server.py --host 0.0.0.0 --port 8790 --secret "$(openssl rand 
 `--model small.en --device cpu --compute-type int8`. `--host 0.0.0.0` serves your whole network:
 always set `--secret` then, and give coworkers the address and the secret for their plugin settings.
 
+### Servers that load their model on demand
+
+The plugin also tells a WAV-style server about each call, so one that loads its model only when it is
+needed can have it ready before anyone speaks, and is never told to drop it mid-call:
+
+| Request | When |
+| --- | --- |
+| `PUT /calls/<id>` | The call rings or is being dialled; repeated every 30 seconds while it lasts |
+| `DELETE /calls/<id>?unload=1` | It ended without being answered: the model can go now, unless another call is still on |
+| `DELETE /calls/<id>` | It was answered, and its last words have been transcribed |
+
+They carry the same secret header as `/transcribe`. A server should forget a call it hasn't heard about
+for a couple of minutes (the app may have quit mid-call). Servers without these endpoints answer 404,
+which the plugin notes once in its log and then ignores; the included server keeps its model loaded
+anyway.
+
 ## How it works
 
 The app hands the plugin both directions of a call as 16 kHz audio. `lib/segmenter.js` cuts each
