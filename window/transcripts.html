@@ -49,8 +49,10 @@ function length(ms) {
   const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
   return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
 }
-const lengthOf = (c, live) => (live ? length(Date.now() - c.startedAt) : c.endedAt ? length(c.endedAt - c.startedAt) : '');
-const lenSpan = (c, live) => Object.assign(document.createElement('span'), { className: 'len', textContent: lengthOf(c, live), title: 'Call length' });
+// A call the app never saw end (it crashed or was killed) is counted up to its last line and marked "~".
+const cutOff = (c, live) => !live && !c.endedAt && c.lines.length > 0;
+const lengthOf = (c, live) => (live ? length(Date.now() - c.startedAt) : c.endedAt ? length(c.endedAt - c.startedAt) : cutOff(c, live) ? `~${length(c.lines.at(-1).at - c.startedAt)}` : '');
+const lenSpan = (c, live) => Object.assign(document.createElement('span'), { className: 'len', textContent: lengthOf(c, live), title: cutOff(c, live) ? 'Sangoma Phone closed before this call ended: length up to the last line' : 'Call length' });
 
 function render() {
   const live = new Set(state.liveIds);
