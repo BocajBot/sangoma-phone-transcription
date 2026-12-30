@@ -58,8 +58,9 @@
   #calls .row { display: flex; align-items: baseline; gap: 8px; }
   #calls .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #calls .said { display: block; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #calls .more { margin-top: 8px; padding: 9px 16px; color: var(--accent); font-size: 13px; }
   #calls .none { padding: 14px 16px; color: var(--muted); font-size: 13px; }
-  #foot { padding: 8px 16px 10px; border-top: 1px solid var(--rule); color: var(--faint); font-size: 12px; overflow-wrap: anywhere; }
+  #foot { padding: 8px 16px 10px; border-top: 1px solid var(--rule); color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #foot:empty { display: none; }
 
   main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -69,7 +70,7 @@
   button.stop { border-color: var(--live); color: var(--live); }
 
   /* Nothing going on: say so, instead of opening the last call. */
-  #idle { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 32px 48px 15vh; max-width: 30em; }
+  #idle { flex: 1; display: flex; flex-direction: column; justify-content: center; align-self: center; box-sizing: border-box; width: 100%; max-width: 34em; padding: 32px 48px 18vh; }
   #idle h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; }
   #idle p { margin: 0 0 22px; color: var(--muted); font-size: 15px; }
   #idle .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
@@ -148,6 +149,9 @@ try {
 // flipped: the groups whose heading was clicked since, which are the other way round.
 let closed = false;
 const flipped = new Set();
+// How many are listed before "Show more", and how many that adds.
+const FIRST = 12, MORE = 24;
+let limit = FIRST;
 try { closed = JSON.parse(localStorage.getItem('transcripts.view') || '{}').closed === true; } catch { /* nothing remembered */ }
 const keep = () => { try { localStorage.setItem('transcripts.view', JSON.stringify({ ...view, closed })); } catch { /* not kept, then */ } };
 const changed = () => closed || Object.keys(VIEW).some(k => view[k] !== VIEW[k]);
@@ -155,7 +159,18 @@ const el = (tag, props, ...kids) => { const e = Object.assign(document.createEle
 const time = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).replace(/\s?[AP]M$/i, '');
 const clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const day = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const who = c => c.display || c.number || 'Unknown caller';
+// A name the phone company sent in capitals is written as a name: PRESSON ROBERT -> Presson Robert,
+// BRANDON,DEXTER -> Brandon, Dexter. Names typed with care (Lee Builders, PhosWindows) stay as they are.
+const nice = name => {
+  const n = String(name || '').trim().replace(/,(?=\S)/g, ', ');
+  if (!/[A-Z]/.test(n) || /[a-z]/.test(n)) return n;
+  const place = /^[A-Z]{2}, /.test(n);  // AL, NEW MARKET: the state keeps its capitals
+  return n.replace(/[A-Z][A-Z']*/g, (w, i) => ((place && i === 0) || w.length === 1 ? w : w[0] + w.slice(1).toLowerCase())).replace(/\bMc([a-z])/g, (m, l) => 'Mc' + l.toUpperCase());
+};
+// Who a call was with: the name its number goes by among all the calls (so a call you dialled, which
+// carries no name, is named like the calls that number made to you), else the number, written as one.
+let names = new Map();  // caller -> name, made anew from the calls each time they change (render)
+const who = c => names.get(callerKey(c)) || (named(c) ? nice(c.display) : phone(c.number) || nice(c.display) || 'Unknown caller');
 // One caller, however a call names them. The same line comes as 2565550142, 12565550142 and +12565550142,
 // with a name when they ring and without when you dial, and under different names (the phone company's
 // record, your contact). So calls belong together by their number; only without one, by the name.
@@ -170,13 +185,13 @@ function callerName(calls) {
   const names = new Map();
   for (const c of calls) {
     if (!named(c)) continue;
-    const k = c.display.trim().toLowerCase(), n = names.get(k) || { name: c.display.trim(), count: 0, at: 0 };
+    const k = c.display.trim().toLowerCase(), n = names.get(k) || { name: nice(c.display), count: 0, at: 0 };
     n.count++;
-    if (c.startedAt > n.at) { n.at = c.startedAt; n.name = c.display.trim(); }
+    if (c.startedAt > n.at) { n.at = c.startedAt; n.name = nice(c.display); }
     names.set(k, n);
   }
   const best = [...names.values()].sort((a, b) => b.count - a.count || b.at - a.at)[0];
-  return best ? best.name : phone(calls[0].number) || who(calls[0]);
+  return best ? best.name : phone(calls[0].number) || nice(calls[0].display) || 'Unknown caller';
 }
 // The day a call was on, as the list's headings say it: Today, Yesterday, Mon, Dec 28.
 function dayName(t) {
@@ -200,7 +215,9 @@ const nearEnd = e => e.scrollHeight - e.scrollTop - e.clientHeight < 60;
 const liveCall = () => state.conversations.find(c => c.id === state.liveIds.at(-1));
 
 function render() {
-  const live = new Set(state.liveIds);
+  const live = new Set(state.liveIds), by = new Map();
+  for (const c of state.conversations) { const k = callerKey(c); if (k) by.set(k, [...(by.get(k) || []), c]); }
+  names = new Map([...by].map(([k, calls]) => [k, callerName(calls)]));
   if (follow && live.size) selected = state.liveIds.at(-1);
   if (!state.conversations.some(c => c.id === selected)) selected = null;
   if (!live.size && selected === null) follow = true;
@@ -223,59 +240,89 @@ function renderList(live) {
     : el('span', { className: 'what', textContent: 'No call in progress' }));
   if (current) now.append(el('small', { textContent: current.id === state.testId ? 'Test in progress' : 'Call in progress' }));
   const q = $('find').value.trim().toLowerCase();
-  const found = c => !q || `${who(c)} ${c.number}`.toLowerCase().includes(q) || c.lines.some(l => l.text.toLowerCase().includes(q));
+  const found = c => !q || `${who(c)} ${c.display} ${c.number}`.toLowerCase().includes(q) || c.lines.some(l => l.text.toLowerCase().includes(q));
   const earlier = state.conversations.filter(c => !live.has(c.id));
   const list = $('calls'), top = list.scrollTop;
   list.replaceChildren();
   // Which calls, in what order, under which headings: as chosen under the button next to the search.
-  const midnight = new Date().setHours(0, 0, 0, 0);
-  const since = { all: 0, today: midnight, week: midnight - 6 * 864e5, month: midnight - 29 * 864e5 }[view.range];
+  const DAY = 864e5, dayStart = t => new Date(t).setHours(0, 0, 0, 0), midnight = dayStart(Date.now());
+  const since = { all: 0, today: midnight, week: midnight - 6 * DAY, month: midnight - 29 * DAY }[view.range];
   const ms = c => (c.endedAt || (c.lines.length ? c.lines.at(-1).at : c.startedAt)) - c.startedAt;
   const order = { newest: (a, b) => b.startedAt - a.startedAt, oldest: (a, b) => a.startedAt - b.startedAt, longest: (a, b) => ms(b) - ms(a),
     name: (a, b) => who(a).localeCompare(who(b), undefined, { sensitivity: 'base', numeric: true }) || b.startedAt - a.startedAt }[view.sort];
   const shown = earlier.filter(c => c.startedAt >= since && found(c)).sort(order);
-  const groups = new Map();  // heading -> calls, in the order the headings come
-  const dayStart = t => new Date(t).setHours(0, 0, 0, 0);
+  // By day, the further back the wider the heading: today, yesterday, this week, last week, this month,
+  // then a month each. A heading for every single day is a long list of its own.
+  const week = dayStart(midnight - new Date(midnight).getDay() * DAY), month = new Date(new Date(midnight).setDate(1)).setHours(0, 0, 0, 0);
+  const span = t => {
+    if (t >= midnight) return [midnight, 'Today'];
+    if (t >= dayStart(midnight - DAY)) return [dayStart(midnight - DAY), 'Yesterday'];
+    if (t >= week) return [week, 'Earlier this week'];
+    if (t >= dayStart(week - 7 * DAY)) return [dayStart(week - 7 * DAY), 'Last week'];
+    const d = new Date(t), first = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+    if (first === month) return [month - 1, `Earlier in ${d.toLocaleDateString([], { month: 'long' })}`];
+    return [first, d.toLocaleDateString([], { month: 'long', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })];
+  };
+  const groups = new Map(), label = new Map();  // heading -> calls, in the order the headings come; and what it says
   for (const c of shown) {
-    const key = view.group === 'day' ? dayStart(c.startedAt) : view.group === 'caller' ? callerKey(c) : '';
-    if (!groups.has(key)) groups.set(key, []);
+    const [key, name] = view.group === 'day' ? span(c.startedAt) : view.group === 'caller' ? [callerKey(c)] : [''];
+    if (!groups.has(key)) { groups.set(key, []); label.set(key, name); }
     groups.get(key).push(c);
   }
-  // days stay in the order of time whatever the calls inside them are sorted by
-  // callers sorted by name go by the name their group carries, which one call alone may not have
-  const label = new Map(view.group === 'caller' ? [...groups].map(([k, calls]) => [k, callerName(earlier.filter(c => callerKey(c) === k))]) : []);
+  if (view.group === 'caller') for (const [k, calls] of groups) label.set(k, who(calls[0]));
+  // spans of time stay in the order of time whatever the calls inside them are sorted by
   const keys = view.group === 'day' ? [...groups.keys()].sort((a, b) => (view.sort === 'oldest' ? a - b : b - a))
     : view.group === 'caller' && view.sort === 'name' ? [...groups.keys()].sort((a, b) => label.get(a).localeCompare(label.get(b), undefined, { sensitivity: 'base', numeric: true }))
     : [...groups.keys()];
-  const shortDate = t => (dayStart(t) === midnight ? clock(t) : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', ...(new Date(t).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }));
+  const shortDate = t => (t >= midnight ? clock(t) : t >= dayStart(midnight - DAY) ? 'Yesterday' : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', ...(new Date(t).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }));
+  const row = (c, first, second) => {
+    const said = (c.lines.find(l => l.speaker !== 'You') || c.lines[0] || { text: '' }).text;
+    const b = el('button', { className: c.id === selected ? 'on' : '', title: `${who(c)}${c.number && c.display ? ` (${c.number})` : ''}, ${day(c.startedAt)}${lengthOf(c, false) ? `, ${lengthOf(c, false)}` : ''}` },
+      el('span', { className: 'row' }, el('span', { className: 'name', textContent: first }), el('span', { className: 'len', textContent: second })),
+      el('span', { className: 'said', textContent: said }));
+    b.onclick = () => { selected = c.id; follow = false; render(); };
+    return b;
+  };
+  // Only the first of them are listed, and more on request: the whole past at once is a lot to look at.
+  // Counted in callers when grouped by caller, in calls otherwise.
+  let room = limit, left = 0;
   for (const key of keys) {
+    const calls = groups.get(key);
+    if (room <= 0) { left += view.group === 'caller' ? 1 : calls.length; continue; }
+    if (view.group === 'caller') {
+      room--;
+      // a caller with one call is that call; only several calls make a group to open and close
+      if (calls.length === 1) { list.append(row(calls[0], label.get(key), view.sort === 'longest' ? lengthOf(calls[0], false) : shortDate(calls[0].startedAt))); continue; }
+    }
     // While something is searched for, every group is open: what was found is not to be hidden.
     const open = !!q || view.group === 'none' || closed === flipped.has(String(key));
     if (view.group !== 'none') {
-      const fold = el('button', { title: open ? 'Close this group' : 'Open this group' }, el('span', { textContent: view.group === 'day' ? dayName(key) : label.get(key) }), el('span', { className: 'n', textContent: groups.get(key).length }));
+      const fold = el('button', { title: open ? 'Close this group' : 'Open this group' }, el('span', { textContent: label.get(key) }), el('span', { className: 'n', textContent: calls.length }));
       fold.setAttribute('aria-expanded', String(open));
       fold.onclick = () => { flipped[flipped.has(String(key)) ? 'delete' : 'add'](String(key)); renderList(new Set(state.liveIds)); };
       list.append(el('h2', {}, fold));
     }
+    const some = view.group === 'caller' ? calls : calls.slice(0, room);
+    if (view.group !== 'caller') { room -= some.length; left += calls.length - some.length; }
     if (!open) continue;
-    for (const c of groups.get(key)) {
-      const said = (c.lines.find(l => l.speaker !== 'You') || c.lines[0] || { text: '' }).text;
+    for (const c of some) {
       // beside the name: what the list is sorted or grouped by does not need saying twice
-      const first = view.group === 'caller' ? `${dayName(c.startedAt)}, ${clock(c.startedAt)}` : who(c);
-      const second = view.sort === 'longest' ? lengthOf(c, false) : view.group === 'caller' ? lengthOf(c, false) : view.group === 'day' ? clock(c.startedAt) : shortDate(c.startedAt);
-      const b = el('button', { className: c.id === selected ? 'on' : '', title: `${who(c)}${c.number && c.display ? ` (${c.number})` : ''}, ${day(c.startedAt)}${lengthOf(c, false) ? `, ${lengthOf(c, false)}` : ''}` },
-        el('span', { className: 'row' }, el('span', { className: 'name', textContent: first }), el('span', { className: 'len', textContent: second })),
-        el('span', { className: 'said', textContent: said }));
-      b.onclick = () => { selected = c.id; follow = false; render(); };
-      list.append(b);
+      list.append(view.group === 'caller' ? row(c, shortDate(c.startedAt), lengthOf(c, false))
+        : row(c, who(c), view.sort === 'longest' ? lengthOf(c, false) : view.group === 'day' && c.startedAt >= dayStart(midnight - DAY) ? clock(c.startedAt) : shortDate(c.startedAt)));
     }
+  }
+  if (left) {
+    const more = el('button', { className: 'more', textContent: `Show more (${left} ${view.group === 'caller' ? (left === 1 ? 'caller' : 'callers') : (left === 1 ? 'call' : 'calls')} left)` });
+    more.onclick = () => { limit += MORE; renderList(new Set(state.liveIds)); };
+    list.append(more);
   }
   if (!list.firstChild) list.append(el('div', { className: 'none', textContent: !earlier.length ? 'No earlier calls yet.' : q ? 'No call matches.' : 'No calls in this time.' }));
   list.scrollTop = top;
   $('tools').hidden = !earlier.length;
   if (!earlier.length) $('view').hidden = true;
-  $('foot').textContent = (state.saving ? `Saved in ${state.folder}` : state.conversations.length ? 'Kept until Sangoma Phone closes' : '')
+  $('foot').textContent = (state.saving ? `${earlier.length} ${earlier.length === 1 ? 'call' : 'calls'} saved on this computer` : state.conversations.length ? 'Kept until Sangoma Phone closes' : '')
     + (state.evicted ? `. ${state.evicted} older call(s) dropped from memory to make room` : '');
+  $('foot').title = state.saving ? state.folder : '';
 }
 
 function renderCall(live) {
@@ -334,12 +381,13 @@ function saying(p) {
 
 $('now').onclick = () => { selected = null; follow = true; render(); };
 $('last').onclick = () => { selected = $('last').dataset.id; follow = false; render(); };
-$('find').oninput = () => renderList(new Set(state.liveIds));
+$('find').oninput = () => { limit = FIRST; $('calls').scrollTop = 0; renderList(new Set(state.liveIds)); };
 $('opts').onclick = () => { $('view').hidden = !$('view').hidden; $('opts').setAttribute('aria-expanded', String(!$('view').hidden)); };
 for (const k of Object.keys(VIEW)) {
   $(k).value = view[k];
   $(k).onchange = () => {
     view[k] = $(k).value;
+    limit = FIRST;
     if (k === 'group') { flipped.clear(); $('collapse').disabled = view.group === 'none'; }
     keep();
     $('opts').classList.toggle('set', changed());
@@ -431,7 +479,7 @@ setInterval(() => {
   }
 }, 1000);
 // Coming back to the page with no call on: it shows "now", not the call that was read last time.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !state.liveIds.length && selected !== null) { selected = null; follow = true; render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !state.liveIds.length && selected !== null) { selected = null; follow = true; limit = FIRST; render(); } });
 window.plugin.on('state', s => { state = s; render(); });
 window.plugin.on('partial', saying);
 window.plugin.invoke('state').then(s => { state = s; render(); });
