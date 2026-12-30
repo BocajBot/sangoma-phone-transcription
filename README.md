@@ -73,7 +73,8 @@ no call on, a note that it is ready for the next one. It never opens on an old c
 the list on the left, by day, each with the first thing the caller said; "Find a call" searches names,
 numbers and what was said, and the button beside it chooses which calls show (all, today, the last 7 or
 30 days), their order (newest, oldest, longest, by name) and their grouping (by day, by caller, none);
-that choice is remembered. In a transcript the caller's words are set larger than your own, since theirs
+that choice is remembered. A group's heading closes and opens it; with "Start with groups closed" ticked
+the list opens as headings only, each with its number of calls. In a transcript the caller's words are set larger than your own, since theirs
 are the ones you read along with.
 
 ### Trying it without a call

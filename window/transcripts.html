@@ -40,11 +40,19 @@
   nav #opts.set::after { content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
   #view { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; margin: 6px 12px 2px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 6px; font-size: 13px; }
   #view label { color: var(--muted); }
+  #view .check { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; color: inherit; }
+  #view .check input { margin: 0; accent-color: var(--accent); }
+  #view .check:has(:disabled) { color: var(--faint); }
   #view select { min-width: 0; padding: 3px 4px; border: 1px solid var(--rule); border-radius: 5px; background: transparent; color: inherit; font: inherit; }
   #view option { background: Canvas; color: CanvasText; }
   #calls { flex: 1; overflow-y: auto; padding-bottom: 8px; }
-  #calls h2 { margin: 0; padding: 14px 16px 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  #calls h2 { margin: 0; padding-top: 8px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
   #calls button { padding: 7px 16px; }
+  /* a heading folds its calls away and back */
+  #calls h2 button { display: flex; align-items: center; gap: 6px; padding: 6px 16px 4px 10px; font-weight: inherit; }
+  #calls h2 button::before { content: ''; flex: none; width: 6px; height: 6px; margin: 0 3px 2px 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); opacity: .7; }
+  #calls h2 button[aria-expanded="false"]::before { transform: rotate(-45deg); margin-bottom: 0; }
+  #calls h2 .n { margin-left: auto; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }
   #calls button:hover, #now:hover { background: var(--wash); }
   nav button.on { background: var(--wash-on); box-shadow: inset 3px 0 var(--accent); }
   #calls .row { display: flex; align-items: baseline; gap: 8px; }
@@ -104,6 +112,7 @@
     <label for="range">Show</label><select id="range"><option value="all">All calls</option><option value="today">Today</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option></select>
     <label for="sort">Sort</label><select id="sort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="longest">Longest first</option><option value="name">Name, A to Z</option></select>
     <label for="group">Group</label><select id="group"><option value="day">By day</option><option value="caller">By caller</option><option value="none">No groups</option></select>
+    <label class="check"><input type="checkbox" id="collapse"> Start with groups closed</label>
   </div>
   <div id="calls"></div>
   <div id="foot"></div>
@@ -135,7 +144,13 @@ try {
   const kept = JSON.parse(localStorage.getItem('transcripts.view') || '{}');
   for (const k of Object.keys(VIEW)) if (document.querySelector(`#${k} option[value="${kept[k]}"]`)) view[k] = kept[k];
 } catch { /* nothing remembered */ }
-const changed = () => Object.keys(VIEW).some(k => view[k] !== VIEW[k]);
+// Groups can be closed and opened by their headings. closed: whether they start out closed (remembered);
+// flipped: the groups whose heading was clicked since, which are the other way round.
+let closed = false;
+const flipped = new Set();
+try { closed = JSON.parse(localStorage.getItem('transcripts.view') || '{}').closed === true; } catch { /* nothing remembered */ }
+const keep = () => { try { localStorage.setItem('transcripts.view', JSON.stringify({ ...view, closed })); } catch { /* not kept, then */ } };
+const changed = () => closed || Object.keys(VIEW).some(k => view[k] !== VIEW[k]);
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const time = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).replace(/\s?[AP]M$/i, '');
 const clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -208,8 +223,15 @@ function renderList(live) {
   const keys = view.group === 'day' ? [...groups.keys()].sort((a, b) => (view.sort === 'oldest' ? a - b : b - a)) : [...groups.keys()];
   const shortDate = t => (dayStart(t) === midnight ? clock(t) : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', ...(new Date(t).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }));
   for (const key of keys) {
-    if (view.group === 'day') list.append(el('h2', { textContent: dayName(key) }));
-    if (view.group === 'caller') list.append(el('h2', { textContent: `${key}${groups.get(key).length > 1 ? `, ${groups.get(key).length} calls` : ''}` }));
+    // While something is searched for, every group is open: what was found is not to be hidden.
+    const open = !!q || view.group === 'none' || closed === flipped.has(String(key));
+    if (view.group !== 'none') {
+      const fold = el('button', { title: open ? 'Close this group' : 'Open this group' }, el('span', { textContent: view.group === 'day' ? dayName(key) : key }), el('span', { className: 'n', textContent: groups.get(key).length }));
+      fold.setAttribute('aria-expanded', String(open));
+      fold.onclick = () => { flipped[flipped.has(String(key)) ? 'delete' : 'add'](String(key)); renderList(new Set(state.liveIds)); };
+      list.append(el('h2', {}, fold));
+    }
+    if (!open) continue;
     for (const c of groups.get(key)) {
       const said = (c.lines.find(l => l.speaker !== 'You') || c.lines[0] || { text: '' }).text;
       // beside the name: what the list is sorted or grouped by does not need saying twice
@@ -292,12 +314,22 @@ for (const k of Object.keys(VIEW)) {
   $(k).value = view[k];
   $(k).onchange = () => {
     view[k] = $(k).value;
-    try { localStorage.setItem('transcripts.view', JSON.stringify(view)); } catch { /* not kept, then */ }
+    if (k === 'group') { flipped.clear(); $('collapse').disabled = view.group === 'none'; }
+    keep();
     $('opts').classList.toggle('set', changed());
     $('calls').scrollTop = 0;
     renderList(new Set(state.liveIds));
   };
 }
+$('collapse').checked = closed;
+$('collapse').disabled = view.group === 'none';
+$('collapse').onchange = () => {
+  closed = $('collapse').checked;
+  flipped.clear();
+  keep();
+  $('opts').classList.toggle('set', changed());
+  renderList(new Set(state.liveIds));
+};
 $('opts').classList.toggle('set', changed());
 $('copy').onclick = () => {
   const c = state.conversations.find(x => x.id === selected);
