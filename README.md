@@ -89,6 +89,9 @@ when it was (day and time) and how long it lasted.
 
 A group's heading closes and opens it; with "Start with groups closed" ticked the groups start closed.
 
+**Settings** at the foot of the list opens this plugin's settings in a panel over the app, so they can be
+changed without a visit to the Plugins page (app builds with plugin API 5; older ones don't show it).
+
 ### Trying it without a call
 
 **Test with your microphone** on the Transcripts page (shown while no call is on) opens an empty transcript and transcribes your microphone into it, the

@@ -1,7 +1,7 @@
 {
   "id": "transcription",
   "name": "Call Transcription",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "description": "Live transcripts of your calls, word by word as they are said, using a Whisper server you host yourself.",
   "main": "main.js",
   "audio": true,

@@ -61,8 +61,10 @@
   #calls .said { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #calls .more { margin-top: 8px; padding: 9px 16px; color: var(--accent); font-size: 13px; }
   #calls .none { padding: 14px 16px; color: var(--muted); font-size: 13px; }
-  #foot { padding: 8px 16px 10px; border-top: 1px solid var(--rule); color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #foot:empty { display: none; }
+  #foot { display: flex; align-items: center; gap: 10px; padding: 6px 10px 7px 16px; border-top: 1px solid var(--rule); color: var(--faint); font-size: 12px; }
+  #saved { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  nav #settings { display: flex; align-items: center; gap: 6px; width: auto; flex: none; padding: 4px 8px; border-radius: 6px; color: var(--muted); font-size: 12.5px; }
+  nav #settings:hover { background: var(--wash-on); color: inherit; }
 
   main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   button.plain, button.main { padding: 5px 12px; border: 1px solid var(--rule); border-radius: 6px; background: transparent; cursor: pointer; }
@@ -117,7 +119,7 @@
     <label class="check"><input type="checkbox" id="collapse"> Start with groups closed</label>
   </div>
   <div id="calls"></div>
-  <div id="foot"></div>
+  <div id="foot"><span id="saved"></span><button id="settings" hidden title="Servers, live text, saving and the other settings of Call Transcription"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7"/><circle cx="10.5" cy="4.5" r="1.6"/><circle cx="5.5" cy="11.5" r="1.6"/></svg>Settings</button></div>
 </nav>
 <main>
   <section id="idle">
@@ -324,9 +326,9 @@ function renderList(live) {
   list.scrollTop = top;
   $('tools').hidden = !earlier.length;
   if (!earlier.length) $('view').hidden = true;
-  $('foot').textContent = (state.saving ? `${earlier.length} ${earlier.length === 1 ? 'call' : 'calls'} saved on this computer` : state.conversations.length ? 'Kept until Sangoma Phone closes' : '')
+  $('saved').textContent = (state.saving ? `${earlier.length} ${earlier.length === 1 ? 'call' : 'calls'} saved on this computer` : state.conversations.length ? 'Kept until Sangoma Phone closes' : '')
     + (state.evicted ? `. ${state.evicted} older call(s) dropped from memory to make room` : '');
-  $('foot').title = state.saving ? state.folder : '';
+  $('saved').title = state.saving ? state.folder : '';
 }
 
 function renderCall(live) {
@@ -383,6 +385,11 @@ function saying(p) {
   if (atEnd) lines.scrollTop = lines.scrollHeight;
 }
 
+// The plugin's settings in a panel over the app, in builds whose plugin host has it (plugin API 5).
+if (window.plugin.openSettings) {
+  $('settings').hidden = false;
+  $('settings').onclick = () => window.plugin.openSettings().catch(e => { notice = `Can't open the settings: ${problem(e)}`; render(); });
+}
 $('now').onclick = () => { selected = null; follow = true; render(); };
 $('last').onclick = () => { selected = $('last').dataset.id; follow = false; render(); };
 $('find').oninput = () => { limit = FIRST; $('calls').scrollTop = 0; renderList(new Set(state.liveIds)); };
