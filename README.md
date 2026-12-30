@@ -66,9 +66,19 @@ A server that supports it should answer with the greeting only when it fits the 
 the model score the greeting against the audio and compare that with what it heard. A server without it
 ignores the header.
 
+### The Transcripts page
+
+The page opens on what is happening now: the call in progress with its words as they are said, or, with
+no call on, a note that it is ready for the next one. It never opens on an old call. Earlier calls are in
+the list on the left, by day, each with the first thing the caller said; "Find a call" searches names,
+numbers and what was said, and the button beside it chooses which calls show (all, today, the last 7 or
+30 days), their order (newest, oldest, longest, by name) and their grouping (by day, by caller, none);
+that choice is remembered. In a transcript the caller's words are set larger than your own, since theirs
+are the ones you read along with.
+
 ### Trying it without a call
 
-**Test** on the Transcripts page opens an empty transcript and transcribes your microphone into it, the
+**Test with your microphone** on the Transcripts page (shown while no call is on) opens an empty transcript and transcribes your microphone into it, the
 way a call is transcribed, so the server, the settings and the speed can be checked without phoning
 anyone. **Stop test** closes it; so does leaving the page, a call you answer, and two minutes in which
 nothing is said, so the microphone is never left open. A closed test is wiped unless "Keep test

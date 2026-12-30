@@ -5,49 +5,149 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>Call Transcripts</title>
 <style>
-  :root { color-scheme: light dark; --line: #d6dce1; --muted: #657e91; --accent: #158fcf; --live: #c70816; }
+  /* Surfaces are tints laid over the page, and quiet text is the text colour thinned out, so the page
+     takes on whatever background and text colour the app's theme (Custom CSS) gives it. */
+  :root { color-scheme: light dark; --accent: #0f7fbd; --live: #c70816; --tint: 0, 40, 80; }
+  @media (prefers-color-scheme: dark) { :root { --accent: #74c7f2; --live: #ff8a98; --tint: 150, 205, 255; } }
+  [hidden] { display: none !important; }
   html, body { height: 100%; }
-  body { margin: 0; display: flex; font: 14px/1.45 'Open Sans', system-ui, sans-serif; background: Canvas; color: CanvasText; }
-  nav { width: 220px; border-right: 1px solid var(--line); overflow-y: auto; flex: none; }
-  nav button { display: block; width: 100%; text-align: left; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; cursor: pointer; }
-  nav button.on { background: rgba(21, 143, 207, .15); }
-  nav small, .muted { color: var(--muted); }
-  nav .row { display: flex; align-items: baseline; gap: 8px; }
-  nav .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .len { flex: none; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12.5px; }
-  .live .len { color: var(--live); }
-  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--live); margin-right: 6px; animation: blink 1.2s infinite; }
+  body { margin: 0; display: flex; font: 14px/1.5 'Open Sans', 'Segoe UI', system-ui, sans-serif; background: Canvas; color: CanvasText;
+    --muted: color-mix(in srgb, currentColor 62%, transparent); --faint: color-mix(in srgb, currentColor 42%, transparent);
+    --rule: rgba(var(--tint), .16); --wash: rgba(var(--tint), .07); --wash-on: rgba(var(--tint), .15); }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--live); animation: blink 1.2s infinite; }
   @keyframes blink { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+  ::-webkit-scrollbar { width: 10px; }
+  ::-webkit-scrollbar-thumb { background: rgba(var(--tint), .28); border: 2px solid transparent; background-clip: padding-box; border-radius: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  .len { flex: none; font-variant-numeric: tabular-nums; color: var(--faint); font-size: 12.5px; }
+
+  /* Left: what is happening now, then the earlier calls by day. */
+  nav { width: 248px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--rule); background: var(--wash); }
+  nav button { display: block; width: 100%; text-align: left; border: 0; background: none; cursor: pointer; }
+  #now { padding: 14px 16px 13px; border-bottom: 1px solid var(--rule); }
+  #now .what { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  #now .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #now small { display: block; color: var(--muted); font-size: 12.5px; }
+  #now.live .len { color: var(--live); }
+  #tools { display: flex; gap: 6px; margin: 12px 12px 4px; }
+  #find { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 6px; background: transparent; }
+  #find::placeholder { color: var(--faint); }
+  nav #opts { position: relative; flex: none; display: grid; place-items: center; width: 34px; border: 1px solid var(--rule); border-radius: 6px; color: var(--muted); }
+  nav #opts:hover, nav #opts[aria-expanded="true"] { background: var(--wash-on); color: inherit; }
+  nav #opts.set::after { content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  #view { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; margin: 6px 12px 2px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 6px; font-size: 13px; }
+  #view label { color: var(--muted); }
+  #view select { min-width: 0; padding: 3px 4px; border: 1px solid var(--rule); border-radius: 5px; background: transparent; color: inherit; font: inherit; }
+  #view option { background: Canvas; color: CanvasText; }
+  #calls { flex: 1; overflow-y: auto; padding-bottom: 8px; }
+  #calls h2 { margin: 0; padding: 14px 16px 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  #calls button { padding: 7px 16px; }
+  #calls button:hover, #now:hover { background: var(--wash); }
+  nav button.on { background: var(--wash-on); box-shadow: inset 3px 0 var(--accent); }
+  #calls .row { display: flex; align-items: baseline; gap: 8px; }
+  #calls .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #calls .said { display: block; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #calls .none { padding: 14px 16px; color: var(--muted); font-size: 13px; }
+  #foot { padding: 8px 16px 10px; border-top: 1px solid var(--rule); color: var(--faint); font-size: 12px; overflow-wrap: anywhere; }
+  #foot:empty { display: none; }
+
   main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  header { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
-  header div { flex: 1; min-width: 0; }
-  #lines { flex: 1; overflow-y: auto; padding: 12px 14px; }
-  .line { margin: 0 0 10px; max-width: 80%; padding: 7px 10px; border-radius: 10px; background: rgba(127, 127, 127, .14); }
-  .line.you { margin-left: auto; background: rgba(21, 143, 207, .18); }
-  .line.partial { font-style: italic; opacity: .8; }
-  .line.partial b { font-style: normal; }
-  .line.partial::after { content: ' …'; color: var(--muted); }
-  .line b { display: block; font-size: 11.5px; color: var(--muted); font-weight: 600; }
-  #status { padding: 6px 14px; border-top: 1px solid var(--line); font-size: 12.5px; }
-  #status.error { color: var(--live); }
-  #lines .hint { color: var(--muted); }
-  button.small.on { border-color: var(--live); color: var(--live); }
-  button.small { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 5px; background: ButtonFace; color: ButtonText; cursor: pointer; }
+  button.plain, button.main { padding: 5px 12px; border: 1px solid var(--rule); border-radius: 6px; background: transparent; cursor: pointer; }
+  button.plain:hover { background: var(--wash); }
+  button.main { padding: 8px 16px; border-color: var(--accent); background: var(--accent); color: Canvas; font-weight: 600; }
+  button.stop { border-color: var(--live); color: var(--live); }
+
+  /* Nothing going on: say so, instead of opening the last call. */
+  #idle { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 32px 48px 15vh; max-width: 30em; }
+  #idle h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; }
+  #idle p { margin: 0 0 22px; color: var(--muted); font-size: 15px; }
+  #idle .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+  #last { padding: 0; border: 0; background: none; color: var(--accent); cursor: pointer; text-align: left; }
+  #last:hover { text-decoration: underline; }
+
+  /* A call: who and when, then what was said, set like a script. The caller's words are the ones to
+     read, so they are the larger and stronger; your own stand back. */
+  #call { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  header { display: flex; align-items: flex-start; gap: 8px; padding: 16px 24px 14px; border-bottom: 1px solid var(--rule); }
+  header .who { flex: 1; min-width: 0; }
+  header h1 { margin: 0; font-size: 19px; line-height: 1.3; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header .when { display: flex; flex-wrap: wrap; gap: 0 14px; color: var(--muted); font-size: 13px; }
+  header .when .len { font-size: inherit; color: inherit; }
+  header .when .livenow { color: var(--live); }
+  #lines { flex: 1; overflow-y: auto; padding: 6px 24px 28px; }
+  .turn { max-width: 44em; margin-top: 16px; }
+  .turn h3 { margin: 0 0 2px 68px; font-size: 12.5px; font-weight: 600; color: var(--accent); }
+  .turn.you h3 { color: var(--muted); }
+  .l { display: grid; grid-template-columns: 68px 1fr; align-items: baseline; }
+  .l time { font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--faint); }
+  .l span { font-size: 15.5px; line-height: 1.5; overflow-wrap: anywhere; }
+  .turn.you .l span { font-size: 14px; color: var(--muted); }
+  .l.partial span { font-style: italic; }
+  .l.partial span::after { content: ' …'; color: var(--faint); }
+  #lines .hint { margin: 22px 0 0 68px; max-width: 34em; color: var(--muted); }
+  #status { padding: 7px 24px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--live); }
+  #status:empty { display: none; }
+  @media (max-width: 620px) { nav { width: 190px; } #idle { padding: 24px 24px 10vh; } header, #lines, #status { padding-left: 16px; padding-right: 16px; } }
 </style>
 </head>
 <body>
-<nav id="list"></nav>
+<nav>
+  <button id="now"></button>
+  <div id="tools">
+    <input id="find" type="search" placeholder="Find a call" aria-label="Find a call by name, number or something that was said">
+    <button id="opts" aria-expanded="false" aria-controls="view" title="Show, sort and group the calls"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 4h12M4.5 8h7M7 12h2"/></svg></button>
+  </div>
+  <div id="view" hidden>
+    <label for="range">Show</label><select id="range"><option value="all">All calls</option><option value="today">Today</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option></select>
+    <label for="sort">Sort</label><select id="sort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="longest">Longest first</option><option value="name">Name, A to Z</option></select>
+    <label for="group">Group</label><select id="group"><option value="day">By day</option><option value="caller">By caller</option><option value="none">No groups</option></select>
+  </div>
+  <div id="calls"></div>
+  <div id="foot"></div>
+</nav>
 <main>
-  <header><div id="title" class="muted">No conversation selected</div><button class="small" id="test" title="Transcribe your microphone without a call, to try it out">Test</button><button class="small" id="copy" hidden>Copy</button><button class="small" id="remove" hidden>Delete</button></header>
-  <div id="lines"></div>
-  <div id="status" class="muted"></div>
+  <section id="idle">
+    <h1>Ready for your next call</h1>
+    <p>When you answer, what is said appears here while it is being said. Earlier calls are in the list.</p>
+    <div class="acts"><button class="main" id="test" title="Transcribe your microphone without a call, to try it out">Test with your microphone</button><button id="last" hidden></button></div>
+  </section>
+  <section id="call" hidden>
+    <header>
+      <div class="who"><h1 id="title"></h1><div class="when" id="when"></div></div>
+      <button class="plain stop" id="stop" hidden>Stop test</button><button class="plain" id="copy">Copy</button><button class="plain" id="remove">Delete</button>
+    </header>
+    <div id="lines"></div>
+  </section>
+  <div id="status"></div>
 </main>
 <script>
+// selected: the conversation shown, or null for "now" (the call in progress, or nothing going on).
+// follow: stay on the call in progress. The page opens on "now": never on an old call.
 let state = { conversations: [], liveIds: [], partials: [] }, selected = null, follow = true;
 const $ = id => document.getElementById(id);
-const time = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const day = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+// How the earlier calls are listed. The choice is remembered.
+const VIEW = { range: 'all', sort: 'newest', group: 'day' };
+const view = { ...VIEW };
+try {
+  const kept = JSON.parse(localStorage.getItem('transcripts.view') || '{}');
+  for (const k of Object.keys(VIEW)) if (document.querySelector(`#${k} option[value="${kept[k]}"]`)) view[k] = kept[k];
+} catch { /* nothing remembered */ }
+const changed = () => Object.keys(VIEW).some(k => view[k] !== VIEW[k]);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const time = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).replace(/\s?[AP]M$/i, '');
+const clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const day = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const who = c => c.display || c.number || 'Unknown caller';
+// The day a call was on, as the list's headings say it: Today, Yesterday, Mon, Dec 28.
+function dayName(t) {
+  const d = new Date(t), today = new Date(), days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
+}
 // How long the call has lasted since it was answered, like the app's own timer: 4:07, 1:02:33.
 const two = n => String(n).padStart(2, '0');
 function length(ms) {
@@ -57,72 +157,148 @@ function length(ms) {
 // A call the app never saw end (it crashed or was killed) is counted up to its last line and marked "~".
 const cutOff = (c, live) => !live && !c.endedAt && c.lines.length > 0;
 const lengthOf = (c, live) => (live ? length(Date.now() - c.startedAt) : c.endedAt ? length(c.endedAt - c.startedAt) : cutOff(c, live) ? `~${length(c.lines.at(-1).at - c.startedAt)}` : '');
-const lenSpan = (c, live) => Object.assign(document.createElement('span'), { className: 'len', textContent: lengthOf(c, live), title: cutOff(c, live) ? 'Sangoma Phone closed before this call ended: length up to the last line' : 'Call length' });
+// data-live: the id of a call in progress, whose length counts up
+const lenSpan = (c, live) => { const s = el('span', { className: 'len', textContent: lengthOf(c, live), title: cutOff(c, live) ? 'Sangoma Phone closed before this call ended: length up to the last line' : 'Call length' }); if (live) s.dataset.live = c.id; return s; };
+const nearEnd = e => e.scrollHeight - e.scrollTop - e.clientHeight < 60;
+const liveCall = () => state.conversations.find(c => c.id === state.liveIds.at(-1));
 
-const nearEnd = el => el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+function render() {
+  const live = new Set(state.liveIds);
+  if (follow && live.size) selected = state.liveIds.at(-1);
+  if (!state.conversations.some(c => c.id === selected)) selected = null;
+  if (!live.size && selected === null) follow = true;
+  renderList(live);
+  renderCall(live);
+  if (mic && !state.testId) closeMic();  // the test was ended elsewhere (a call came in, nothing was said for long)
+  $('status').textContent = notice ? notice
+    : state.noAudio ? 'No audio is arriving from this call. Switch the plugin off and on under Plugins; if that does not help, the app needs a restart after the call.'
+    : state.error ? `Transcription problem: ${state.error}`
+    : state.server && state.server.off ? 'Transcription is off: both speech-to-text servers are switched off under Plugins.'
+    : state.server && state.server.using === 'fallback' && !state.server.mainOff ? `Using the second server: ${state.server.mainError || 'the first one is not answering'}`
+    : '';
+}
+
+function renderList(live) {
+  const now = $('now'), current = liveCall();
+  now.className = (current ? 'live' : '') + (selected === null || (current && selected === current.id) ? ' on' : '');
+  now.replaceChildren(current
+    ? el('span', { className: 'what' }, el('span', { className: 'dot', title: 'Transcribing' }), el('span', { className: 'name', textContent: who(current) }), lenSpan(current, true))
+    : el('span', { className: 'what', textContent: 'No call in progress' }));
+  if (current) now.append(el('small', { textContent: current.id === state.testId ? 'Test in progress' : 'Call in progress' }));
+  const q = $('find').value.trim().toLowerCase();
+  const found = c => !q || `${who(c)} ${c.number}`.toLowerCase().includes(q) || c.lines.some(l => l.text.toLowerCase().includes(q));
+  const earlier = state.conversations.filter(c => !live.has(c.id));
+  const list = $('calls'), top = list.scrollTop;
+  list.replaceChildren();
+  // Which calls, in what order, under which headings: as chosen under the button next to the search.
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const since = { all: 0, today: midnight, week: midnight - 6 * 864e5, month: midnight - 29 * 864e5 }[view.range];
+  const ms = c => (c.endedAt || (c.lines.length ? c.lines.at(-1).at : c.startedAt)) - c.startedAt;
+  const order = { newest: (a, b) => b.startedAt - a.startedAt, oldest: (a, b) => a.startedAt - b.startedAt, longest: (a, b) => ms(b) - ms(a),
+    name: (a, b) => who(a).localeCompare(who(b), undefined, { sensitivity: 'base', numeric: true }) || b.startedAt - a.startedAt }[view.sort];
+  const shown = earlier.filter(c => c.startedAt >= since && found(c)).sort(order);
+  const groups = new Map();  // heading -> calls, in the order the headings come
+  const dayStart = t => new Date(t).setHours(0, 0, 0, 0);
+  for (const c of shown) {
+    const key = view.group === 'day' ? dayStart(c.startedAt) : view.group === 'caller' ? who(c) : '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  }
+  // days stay in the order of time whatever the calls inside them are sorted by
+  const keys = view.group === 'day' ? [...groups.keys()].sort((a, b) => (view.sort === 'oldest' ? a - b : b - a)) : [...groups.keys()];
+  const shortDate = t => (dayStart(t) === midnight ? clock(t) : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', ...(new Date(t).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }));
+  for (const key of keys) {
+    if (view.group === 'day') list.append(el('h2', { textContent: dayName(key) }));
+    if (view.group === 'caller') list.append(el('h2', { textContent: `${key}${groups.get(key).length > 1 ? `, ${groups.get(key).length} calls` : ''}` }));
+    for (const c of groups.get(key)) {
+      const said = (c.lines.find(l => l.speaker !== 'You') || c.lines[0] || { text: '' }).text;
+      // beside the name: what the list is sorted or grouped by does not need saying twice
+      const first = view.group === 'caller' ? `${dayName(c.startedAt)}, ${clock(c.startedAt)}` : who(c);
+      const second = view.sort === 'longest' ? lengthOf(c, false) : view.group === 'caller' ? lengthOf(c, false) : view.group === 'day' ? clock(c.startedAt) : shortDate(c.startedAt);
+      const b = el('button', { className: c.id === selected ? 'on' : '', title: `${who(c)}${c.number && c.display ? ` (${c.number})` : ''}, ${day(c.startedAt)}${lengthOf(c, false) ? `, ${lengthOf(c, false)}` : ''}` },
+        el('span', { className: 'row' }, el('span', { className: 'name', textContent: first }), el('span', { className: 'len', textContent: second })),
+        el('span', { className: 'said', textContent: said }));
+      b.onclick = () => { selected = c.id; follow = false; render(); };
+      list.append(b);
+    }
+  }
+  if (!list.firstChild) list.append(el('div', { className: 'none', textContent: !earlier.length ? 'No earlier calls yet.' : q ? 'No call matches.' : 'No calls in this time.' }));
+  list.scrollTop = top;
+  $('tools').hidden = !earlier.length;
+  if (!earlier.length) $('view').hidden = true;
+  $('foot').textContent = (state.saving ? `Saved in ${state.folder}` : state.conversations.length ? 'Kept until Sangoma Phone closes' : '')
+    + (state.evicted ? `. ${state.evicted} older call(s) dropped from memory to make room` : '');
+}
+
+function renderCall(live) {
+  const c = state.conversations.find(x => x.id === selected);
+  $('idle').hidden = !!c;
+  $('call').hidden = !c;
+  if (!c) {
+    $('lines').replaceChildren();  // nothing of a call that is closed (or of a test that was wiped) stays behind
+    delete $('lines').dataset.id;
+    const last = state.conversations.at(-1);
+    $('last').hidden = !last;
+    if (last) { $('last').textContent = `Open the last call: ${who(last)}, ${dayName(last.startedAt).toLowerCase()} at ${clock(last.startedAt)}`; $('last').dataset.id = last.id; }
+    return;
+  }
+  const on = live.has(c.id), test = c.id === state.testId;
+  $('title').textContent = who(c);
+  $('when').replaceChildren(...[c.number && c.display ? el('span', { textContent: c.number }) : '', el('span', { textContent: `${dayName(c.startedAt)}, ${clock(c.startedAt)}` }),
+    on ? el('span', { className: 'livenow' }, 'Transcribing ', lenSpan(c, true)) : lenSpan(c, false)].filter(Boolean));
+  $('stop').hidden = !test;
+  $('copy').hidden = $('remove').hidden = !c.lines.length && on;
+  const lines = $('lines'), atEnd = nearEnd(lines), other = lines.dataset.id !== c.id;
+  lines.dataset.id = c.id;
+  lines.replaceChildren();
+  // The sentences still being said stand among the finished ones, in the order they were begun.
+  // What one side says in a row is one turn: its name stands once.
+  const saying = (state.partials || []).filter(p => p.id === c.id);
+  let turn = null, speaker = null;
+  for (const l of [...c.lines, ...saying].sort((a, b) => a.at - b.at)) {
+    if (l.speaker !== speaker) {
+      speaker = l.speaker;
+      turn = el('div', { className: 'turn' + (speaker === 'You' ? ' you' : '') }, el('h3', { textContent: speaker === 'You' ? 'You' : test ? speaker : who(c) }));
+      lines.append(turn);
+    }
+    const row = el('div', { className: 'l' + (l.seq ? ' partial' : '') }, el('time', { textContent: time(l.at) }), el('span', { textContent: l.text }));
+    if (l.seq) row.dataset.partial = l.channel;
+    turn.append(row);
+  }
+  if (test && !lines.firstChild) {
+    lines.append(el('p', { className: 'hint', textContent: `Say something: your words appear here as they are heard. ${state.keepTests ? 'This test stays in the list when you stop it.' : 'This test is gone when you stop it or leave the page.'}` }));
+  } else if (on && !lines.firstChild) lines.append(el('p', { className: 'hint', textContent: 'Listening. Nothing has been said yet.' }));
+  if (other) lines.scrollTop = on ? lines.scrollHeight : 0;
+  else if (atEnd) lines.scrollTop = lines.scrollHeight;
+}
 
 // More words of a sentence that is still being said. Only its own text changes, so the rest of the
 // page stays as it is (a selection, the scroll position when reading further up).
 function saying(p) {
   const known = (state.partials || []).find(x => x.id === p.id && x.channel === p.channel);
   state.partials = [...(state.partials || []).filter(x => x !== known), p];
-  const lines = $('lines'), el = p.id === selected && lines.querySelector(`[data-partial="${p.channel}"]`);
-  if (!el || !known || known.seq !== p.seq) { render(); return; }
+  const lines = $('lines'), row = p.id === selected && lines.querySelector(`[data-partial="${p.channel}"]`);
+  if (!row || !known || known.seq !== p.seq) { render(); return; }
   const atEnd = nearEnd(lines);
-  el.lastChild.data = p.text;
+  row.lastChild.textContent = p.text;
   if (atEnd) lines.scrollTop = lines.scrollHeight;
 }
 
-function render() {
-  const live = new Set(state.liveIds);
-  if (follow && state.liveIds.length) selected = state.liveIds[state.liveIds.length - 1];
-  if (!state.conversations.some(c => c.id === selected)) selected = state.conversations.at(-1)?.id ?? null;
-  const list = $('list');
-  list.replaceChildren();
-  for (const c of [...state.conversations].reverse()) {
-    const b = document.createElement('button'), on = live.has(c.id);
-    b.className = (c.id === selected ? 'on' : '') + (on ? ' live' : '');
-    const row = Object.assign(document.createElement('div'), { className: 'row' });
-    const name = Object.assign(document.createElement('span'), { className: 'name', textContent: who(c), title: who(c) });
-    if (on) name.prepend(Object.assign(document.createElement('span'), { className: 'dot', title: 'Transcribing' }));
-    row.append(name, lenSpan(c, on));
-    b.append(row, Object.assign(document.createElement('small'), { textContent: `${day(c.startedAt)} · ${c.lines.length} lines` }));
-    b.dataset.id = c.id;
-    b.onclick = () => { selected = c.id; follow = live.has(c.id); render(); };
-    list.append(b);
-  }
-  const c = state.conversations.find(x => x.id === selected);
-  $('title').textContent = c ? `${who(c)}${c.number && c.display ? ` (${c.number})` : ''} · ${day(c.startedAt)}${live.has(c.id) ? ' · transcribing…' : ''}` : 'No conversation yet. Transcripts appear here during a call.';
-  if (c) $('title').append(' ', lenSpan(c, live.has(c.id)));
-  $('title').dataset.id = c ? c.id : '';
-  $('copy').hidden = $('remove').hidden = !c;
-  const lines = $('lines'), atEnd = nearEnd(lines);
-  lines.replaceChildren();
-  // The sentences still being said stand among the finished ones, in the order they were begun.
-  const saying = c ? (state.partials || []).filter(p => p.id === c.id) : [];
-  for (const l of c ? [...c.lines, ...saying].sort((a, b) => a.at - b.at) : []) {
-    const p = document.createElement('p');
-    p.className = 'line' + (l.speaker === 'You' ? ' you' : '') + (l.seq ? ' partial' : '');
-    if (l.seq) p.dataset.partial = l.channel;
-    p.append(Object.assign(document.createElement('b'), { textContent: `${l.speaker} · ${time(l.at)}` }), l.text);
-    lines.append(p);
-  }
-  if (c && c.id === state.testId && !lines.firstChild) {
-    lines.append(Object.assign(document.createElement('p'), { className: 'hint', textContent: `Say something: your words appear here as they are heard. ${state.keepTests ? 'This test stays in the list when you stop it.' : 'This test is gone when you stop it or leave the page.'}` }));
-  }
-  if (atEnd) lines.scrollTop = lines.scrollHeight;
-  $('test').textContent = state.testId ? 'Stop test' : 'Test';
-  $('test').className = 'small' + (state.testId ? ' on' : '');
-  if (mic && !state.testId) closeMic();  // the test was ended elsewhere (a call came in, nothing was said for long)
-  const status = $('status');
-  status.className = notice || state.error || state.noAudio ? 'error' : 'muted';
-  status.textContent = notice ? notice
-    : state.noAudio ? 'No audio is arriving from this call. Switch the plugin off and on under Plugins; if that does not help, the app needs a restart after the call.'
-    : state.error ? `Transcription problem: ${state.error}`
-    : state.server && state.server.off ? 'Transcription is off: both speech-to-text servers are switched off under Plugins.'
-    : state.server && state.server.using === 'fallback' && !state.server.mainOff ? `Using the second server: ${state.server.mainError || 'the first one is not answering'}`
-    : (state.saving ? `Saved in ${state.folder}` : 'Kept in memory until Sangoma Phone closes') + (state.evicted ? ` · ${state.evicted} older conversation(s) dropped from memory to make room` : '');
+$('now').onclick = () => { selected = null; follow = true; render(); };
+$('last').onclick = () => { selected = $('last').dataset.id; follow = false; render(); };
+$('find').oninput = () => renderList(new Set(state.liveIds));
+$('opts').onclick = () => { $('view').hidden = !$('view').hidden; $('opts').setAttribute('aria-expanded', String(!$('view').hidden)); };
+for (const k of Object.keys(VIEW)) {
+  $(k).value = view[k];
+  $(k).onchange = () => {
+    view[k] = $(k).value;
+    try { localStorage.setItem('transcripts.view', JSON.stringify(view)); } catch { /* not kept, then */ }
+    $('opts').classList.toggle('set', changed());
+    $('calls').scrollTop = 0;
+    renderList(new Set(state.liveIds));
+  };
 }
+$('opts').classList.toggle('set', changed());
 $('copy').onclick = () => {
   const c = state.conversations.find(x => x.id === selected);
   if (!c) return;
@@ -131,7 +307,7 @@ $('copy').onclick = () => {
   window.plugin.invoke('copy', text).then(() => {
     $('copy').textContent = 'Copied';
     setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
-  }).catch(e => { $('status').className = 'error'; $('status').textContent = `Could not copy: ${e.message}`; });
+  }).catch(e => { notice = `Could not copy: ${problem(e)}`; render(); });
 };
 // The test: the microphone, as 16-bit samples at 16 kHz, goes to the plugin for as long as it runs.
 let mic = null, notice = '';
@@ -169,7 +345,8 @@ function stopTest() {
   closeMic();
   window.plugin.invoke('testStop').catch(() => {});
 }
-$('test').onclick = () => (state.testId ? stopTest() : startTest());
+$('test').onclick = startTest;
+$('stop').onclick = stopTest;
 // Leaving the page closes the test: the microphone is never left open behind another page.
 document.addEventListener('visibilitychange', () => { if (document.hidden && mic) stopTest(); });
 window.addEventListener('pagehide', () => { if (mic) stopTest(); });
@@ -190,14 +367,13 @@ $('remove').onclick = () => {
 };
 // Calls in progress: their length counts up (only those numbers change, so a selection in the text stays).
 setInterval(() => {
-  const live = new Set(state.liveIds);
-  if (!live.size) return;
-  for (const el of document.querySelectorAll('[data-id]')) {
-    const c = live.has(el.dataset.id) && state.conversations.find(x => x.id === el.dataset.id);
-    const len = c && el.querySelector('.len');
-    if (len) len.textContent = lengthOf(c, true);
+  for (const s of document.querySelectorAll('[data-live]')) {
+    const c = state.liveIds.includes(s.dataset.live) && state.conversations.find(x => x.id === s.dataset.live);
+    if (c) s.textContent = lengthOf(c, true);
   }
 }, 1000);
+// Coming back to the page with no call on: it shows "now", not the call that was read last time.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !state.liveIds.length && selected !== null) { selected = null; follow = true; render(); } });
 window.plugin.on('state', s => { state = s; render(); });
 window.plugin.on('partial', saying);
 window.plugin.invoke('state').then(s => { state = s; render(); });
