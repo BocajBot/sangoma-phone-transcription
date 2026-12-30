@@ -156,6 +156,28 @@ const time = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: 
 const clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const day = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const who = c => c.display || c.number || 'Unknown caller';
+// One caller, however a call names them. The same line comes as 2565550142, 12565550142 and +12565550142,
+// with a name when they ring and without when you dial, and under different names (the phone company's
+// record, your contact). So calls belong together by their number; only without one, by the name.
+const digits = n => { const d = String(n || '').replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; };
+const callerKey = c => digits(c.number) || String(c.display || '').trim().toLowerCase();
+// What the phone company sends when it has no name: says nothing about who it is.
+const NO_NAME = /^(wireless caller|unavailable|unknown( caller| name)?|anonymous|private( caller| number)?|restricted|blocked|out of area|toll[ -]?free call(er)?|no caller id|cell phone [a-z]{2})$/i;
+const named = c => { const d = String(c.display || '').trim(); return /[a-z]/i.test(d) && !NO_NAME.test(d); };
+const phone = n => { const d = digits(n); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(n || ''); };
+// The name a group of calls goes by: the one most of them carry (the latest, if it is a tie), else the number.
+function callerName(calls) {
+  const names = new Map();
+  for (const c of calls) {
+    if (!named(c)) continue;
+    const k = c.display.trim().toLowerCase(), n = names.get(k) || { name: c.display.trim(), count: 0, at: 0 };
+    n.count++;
+    if (c.startedAt > n.at) { n.at = c.startedAt; n.name = c.display.trim(); }
+    names.set(k, n);
+  }
+  const best = [...names.values()].sort((a, b) => b.count - a.count || b.at - a.at)[0];
+  return best ? best.name : phone(calls[0].number) || who(calls[0]);
+}
 // The day a call was on, as the list's headings say it: Today, Yesterday, Mon, Dec 28.
 function dayName(t) {
   const d = new Date(t), today = new Date(), days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
@@ -215,18 +237,22 @@ function renderList(live) {
   const groups = new Map();  // heading -> calls, in the order the headings come
   const dayStart = t => new Date(t).setHours(0, 0, 0, 0);
   for (const c of shown) {
-    const key = view.group === 'day' ? dayStart(c.startedAt) : view.group === 'caller' ? who(c) : '';
+    const key = view.group === 'day' ? dayStart(c.startedAt) : view.group === 'caller' ? callerKey(c) : '';
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(c);
   }
   // days stay in the order of time whatever the calls inside them are sorted by
-  const keys = view.group === 'day' ? [...groups.keys()].sort((a, b) => (view.sort === 'oldest' ? a - b : b - a)) : [...groups.keys()];
+  // callers sorted by name go by the name their group carries, which one call alone may not have
+  const label = new Map(view.group === 'caller' ? [...groups].map(([k, calls]) => [k, callerName(earlier.filter(c => callerKey(c) === k))]) : []);
+  const keys = view.group === 'day' ? [...groups.keys()].sort((a, b) => (view.sort === 'oldest' ? a - b : b - a))
+    : view.group === 'caller' && view.sort === 'name' ? [...groups.keys()].sort((a, b) => label.get(a).localeCompare(label.get(b), undefined, { sensitivity: 'base', numeric: true }))
+    : [...groups.keys()];
   const shortDate = t => (dayStart(t) === midnight ? clock(t) : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', ...(new Date(t).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }));
   for (const key of keys) {
     // While something is searched for, every group is open: what was found is not to be hidden.
     const open = !!q || view.group === 'none' || closed === flipped.has(String(key));
     if (view.group !== 'none') {
-      const fold = el('button', { title: open ? 'Close this group' : 'Open this group' }, el('span', { textContent: view.group === 'day' ? dayName(key) : key }), el('span', { className: 'n', textContent: groups.get(key).length }));
+      const fold = el('button', { title: open ? 'Close this group' : 'Open this group' }, el('span', { textContent: view.group === 'day' ? dayName(key) : label.get(key) }), el('span', { className: 'n', textContent: groups.get(key).length }));
       fold.setAttribute('aria-expanded', String(open));
       fold.onclick = () => { flipped[flipped.has(String(key)) ? 'delete' : 'add'](String(key)); renderList(new Set(state.liveIds)); };
       list.append(el('h2', {}, fold));
