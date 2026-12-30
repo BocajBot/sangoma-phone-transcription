@@ -25,7 +25,7 @@
   .len { flex: none; font-variant-numeric: tabular-nums; color: var(--faint); font-size: 12.5px; }
 
   /* Left: what is happening now, then the earlier calls by day. */
-  nav { width: 248px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--rule); background: var(--wash); }
+  nav { width: 280px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--rule); background: var(--wash); }
   nav button { display: block; width: 100%; text-align: left; border: 0; background: none; cursor: pointer; }
   #now { padding: 14px 16px 13px; border-bottom: 1px solid var(--rule); }
   #now .what { display: flex; align-items: center; gap: 8px; font-weight: 600; }
@@ -57,7 +57,8 @@
   nav button.on { background: var(--wash-on); box-shadow: inset 3px 0 var(--accent); }
   #calls .row { display: flex; align-items: baseline; gap: 8px; }
   #calls .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #calls .said { display: block; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #calls .row + .row { color: var(--muted); font-size: 12.5px; }
+  #calls .said { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #calls .more { margin-top: 8px; padding: 9px 16px; color: var(--accent); font-size: 13px; }
   #calls .none { padding: 14px 16px; color: var(--muted); font-size: 13px; }
   #foot { padding: 8px 16px 10px; border-top: 1px solid var(--rule); color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -274,12 +275,15 @@ function renderList(live) {
   const keys = view.group === 'day' ? [...groups.keys()].sort((a, b) => (view.sort === 'oldest' ? a - b : b - a))
     : view.group === 'caller' && view.sort === 'name' ? [...groups.keys()].sort((a, b) => label.get(a).localeCompare(label.get(b), undefined, { sensitivity: 'base', numeric: true }))
     : [...groups.keys()];
-  const shortDate = t => (t >= midnight ? clock(t) : t >= dayStart(midnight - DAY) ? 'Yesterday' : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', ...(new Date(t).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }));
+  // When a call was: the time, with the day unless the heading above says it. Every call says both
+  // when it was and how long it lasted.
+  const date = t => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', ...(new Date(t).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+  const when = (t, underDay) => (t >= midnight || underDay ? clock(t) : t >= dayStart(midnight - DAY) ? `Yesterday, ${clock(t)}` : `${date(t)}, ${clock(t)}`);
   const row = (c, first, second) => {
     const said = (c.lines.find(l => l.speaker !== 'You') || c.lines[0] || { text: '' }).text;
     const b = el('button', { className: c.id === selected ? 'on' : '', title: `${who(c)}${c.number && c.display ? ` (${c.number})` : ''}, ${day(c.startedAt)}${lengthOf(c, false) ? `, ${lengthOf(c, false)}` : ''}` },
       el('span', { className: 'row' }, el('span', { className: 'name', textContent: first }), el('span', { className: 'len', textContent: second })),
-      el('span', { className: 'said', textContent: said }));
+      el('span', { className: 'row' }, el('span', { className: 'said', textContent: said }), el('span', { className: 'len', textContent: lengthOf(c, false), title: 'Call length' })));
     b.onclick = () => { selected = c.id; follow = false; render(); };
     return b;
   };
@@ -292,7 +296,7 @@ function renderList(live) {
     if (view.group === 'caller') {
       room--;
       // a caller with one call is that call; only several calls make a group to open and close
-      if (calls.length === 1) { list.append(row(calls[0], label.get(key), view.sort === 'longest' ? lengthOf(calls[0], false) : shortDate(calls[0].startedAt))); continue; }
+      if (calls.length === 1) { list.append(row(calls[0], label.get(key), when(calls[0].startedAt))); continue; }
     }
     // While something is searched for, every group is open: what was found is not to be hidden.
     const open = !!q || view.group === 'none' || closed === flipped.has(String(key));
@@ -306,9 +310,9 @@ function renderList(live) {
     if (view.group !== 'caller') { room -= some.length; left += calls.length - some.length; }
     if (!open) continue;
     for (const c of some) {
-      // beside the name: what the list is sorted or grouped by does not need saying twice
-      list.append(view.group === 'caller' ? row(c, shortDate(c.startedAt), lengthOf(c, false))
-        : row(c, who(c), view.sort === 'longest' ? lengthOf(c, false) : view.group === 'day' && c.startedAt >= dayStart(midnight - DAY) ? clock(c.startedAt) : shortDate(c.startedAt)));
+      // under a caller's name the call is told by its day and time; under Today or Yesterday the time is enough
+      list.append(view.group === 'caller' ? row(c, `${c.startedAt >= midnight ? 'Today' : c.startedAt >= dayStart(midnight - DAY) ? 'Yesterday' : date(c.startedAt)}, ${clock(c.startedAt)}`, '')
+        : row(c, who(c), when(c.startedAt, view.group === 'day' && c.startedAt >= dayStart(midnight - DAY))));
     }
   }
   if (left) {

@@ -75,7 +75,8 @@ caller's words are set larger than your own, since theirs are the ones you read 
 Earlier calls are in the list on the left. It shows the latest dozen, and more with "Show more", so the
 whole past is never on the page at once. A call goes by the name its number is known under among all
 your calls, so one you dialled is named like the calls that number made to you; without a name, by the
-number. Names the phone company sends in capitals are written as names.
+number. Names the phone company sends in capitals are written as names. Each call shows
+when it was (day and time) and how long it lasted.
 
 "Find a call" searches names, numbers and what was said. The button beside it chooses, and remembers:
 
