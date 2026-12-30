@@ -130,7 +130,7 @@
   <section id="call" hidden>
     <header>
       <div class="who"><h1 id="title"></h1><div class="when" id="when"></div></div>
-      <button class="plain stop" id="stop" hidden>Stop test</button><button class="plain" id="copy">Copy</button><button class="plain" id="remove">Delete</button>
+      <button class="plain stop" id="stop" hidden>Stop test</button><button class="plain" id="notes" hidden title="The summary and the requests of this call (Live Notes)">Notes</button><button class="plain" id="copy">Copy</button><button class="plain" id="remove">Delete</button>
     </header>
     <div id="lines"></div>
   </section>
@@ -139,7 +139,7 @@
 <script>
 // selected: the conversation shown, or null for "now" (the call in progress, or nothing going on).
 // follow: stay on the call in progress. The page opens on "now": never on an old call.
-let state = { conversations: [], liveIds: [], partials: [] }, selected = null, follow = true;
+let state = { conversations: [], liveIds: [], partials: [] }, selected = null, follow = true, told = null;
 const $ = id => document.getElementById(id);
 // How the earlier calls are listed. The choice is remembered.
 const VIEW = { range: 'all', sort: 'newest', group: 'day' };
@@ -226,6 +226,9 @@ function render() {
   if (!live.size && selected === null) follow = true;
   renderList(live);
   renderCall(live);
+  // other plugins hear which earlier call is open (Live Notes shows that call's notes), and when it is left
+  const opened = selected && !live.has(selected) ? selected : null;
+  if (opened !== told) { told = opened; window.plugin.invoke('selected', opened).catch(() => {}); }
   if (mic && !state.testId) closeMic();  // the test was ended elsewhere (a call came in, nothing was said for long)
   $('status').textContent = notice ? notice
     : state.noAudio ? 'No audio is arriving from this call. Switch the plugin off and on under Plugins; if that does not help, the app needs a restart after the call.'
@@ -348,6 +351,7 @@ function renderCall(live) {
   $('when').replaceChildren(...[c.number && c.display ? el('span', { textContent: c.number }) : '', el('span', { textContent: `${dayName(c.startedAt)}, ${clock(c.startedAt)}` }),
     on ? el('span', { className: 'livenow' }, 'Transcribing ', lenSpan(c, true)) : lenSpan(c, false)].filter(Boolean));
   $('stop').hidden = !test;
+  $('notes').hidden = on || !state.notesOn || !c.lines.length;
   $('copy').hidden = $('remove').hidden = !c.lines.length && on;
   const lines = $('lines'), atEnd = nearEnd(lines), other = lines.dataset.id !== c.id;
   lines.dataset.id = c.id;
@@ -416,6 +420,7 @@ $('collapse').onchange = () => {
   renderList(new Set(state.liveIds));
 };
 $('opts').classList.toggle('set', changed());
+$('notes').onclick = () => { if (selected) window.plugin.invoke('notes', selected).catch(e => { notice = `Can't open the notes: ${problem(e)}`; render(); }); };
 $('copy').onclick = () => {
   const c = state.conversations.find(x => x.id === selected);
   if (!c) return;

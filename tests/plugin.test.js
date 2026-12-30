@@ -541,3 +541,28 @@ test('plugin: other plugins are told of the conversation and of whether someone 
     ]);
   } finally { app.stop(); }
 });
+
+test('plugin: an earlier call that is opened, or whose notes are asked for, is told to other plugins; a call in progress is not', async () => {
+  const told = [];
+  const app = standIn({ ...base, live: false }, async () => ({ text: 'Hello there.' }), {
+    events: { publish: (name, data) => { if (name === 'selected' || name === 'notes') told.push([name, data && `${data.live ? 'live' : 'over'} ${data.display} ${data.lines.length}`]); } },
+    pluginInfo: id => ({ running: id === 'live-notes' }),
+  });
+  try {
+    app.calls.emit('start', { id: 'c', display: 'Dana', state: 'onThePhone' });
+    app.feed('c', 'remote', 600, 3000);
+    app.feed('c', 'remote', 700, 0);
+    await settle(5);
+    const id = app.state().conversations.at(-1).id;
+    assert.equal(app.state().notesOn, true, 'the page shows "Notes" while the notes plugin is on');
+    app.invoke('selected', id);
+    assert.equal(app.invoke('notes', id), false, 'not for the call in progress');
+    app.calls.emit('end', { id: 'c', state: 'ended' });
+    await settle(5);
+    app.invoke('selected', id);
+    assert.equal(app.invoke('notes', id), true);
+    app.invoke('selected', null);
+    app.invoke('selected', 'gone');
+    assert.deepEqual(told, [['selected', null], ['selected', 'over Dana 1'], ['notes', 'over Dana 1'], ['selected', null], ['selected', null]]);
+  } finally { app.stop(); }
+});

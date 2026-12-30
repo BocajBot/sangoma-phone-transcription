@@ -118,7 +118,9 @@ In app builds with plugin API 6 this plugin publishes what it hears, for plugins
 transcript (Live Notes does): `conversation` (`{ id, callId, test, live, display, number, startedAt,
 endedAt, lines: [{ at, speaker, text }] }`: when a call is answered, with each finished sentence, and
 with `live: false` when the call is over) and `speaking` (`{ speaking }`: someone is in the middle of a
-sentence, or one is still being transcribed). Another plugin reads them with
+sentence, or one is still being transcribed). `selected` carries the same for an earlier call opened on the Transcripts page (null when it is left
+again), and `notes` for one whose **Notes** button was pressed; that button shows on earlier calls while
+the Live Notes plugin is on. Another plugin reads them with
 `api.events.on('transcription', 'conversation', fn)`.
 
 ### Servers that load their model on demand

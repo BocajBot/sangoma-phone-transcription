@@ -44,6 +44,7 @@ const view = c => ({ id: c.id, number: c.number, display: c.display, startedAt: 
 const snapshot = () => ({
   conversations: store.conversations.map(view), evicted: store.evicted, error: lastError,
   partials: [...partials.values()],
+  notesOn: notesOn(),
   testId: testId && live.has(testId) ? live.get(testId).conversation.id : null, keepTests: !!api.settings.get().keepTests,
   saving: !!store.folder, folder: store.folder, liveIds: [...live.values()].map(l => l.conversation.id),
   // audio arrives all the time during a call, silence included: a gap means the app stopped passing it on
@@ -57,10 +58,14 @@ const refresh = () => api.send('state', snapshot());
 //                   when a call is answered, with each finished sentence, and when the call is over (live: false)
 //   'speaking'      { speaking }  someone is in the middle of a sentence, or one is still being transcribed
 const publish = (name, data) => { if (api.events) { try { api.events.publish(name, data); } catch (e) { api.log('publish failed:', e.message); } } };
-const tell = (entry, isLive) => {
-  const c = entry.conversation;
-  publish('conversation', { id: c.id, callId: c.callId, test: !!entry.test, live: isLive, display: c.display, number: c.number, startedAt: c.startedAt, endedAt: isLive ? null : (c.endedAt || Date.now()), lines: c.lines.map(l => ({ at: l.at, speaker: l.speaker, text: l.text })) });
-};
+//   'selected'      the same of an earlier call that was opened on the Transcripts page; null when it was left again
+//   'notes'         the same of an earlier call whose "Notes" button was pressed
+const describe = (c, isLive, test) => ({ id: c.id, callId: c.callId, test: !!test, live: isLive, display: c.display, number: c.number, startedAt: c.startedAt, endedAt: isLive ? null : (c.endedAt || Date.now()), lines: c.lines.map(l => ({ at: l.at, speaker: l.speaker, text: l.text })) });
+const tell = (entry, isLive) => publish('conversation', describe(entry.conversation, isLive, entry.test));
+// An earlier call by its id, described for other plugins; null if it is not one (not there, or still going on).
+const earlier = id => { const c = store.conversations.find(x => x.id === id); return c && ![...live.values()].some(e => e.conversation === c) ? describe(c, false, false) : null; };
+// The plugin that keeps notes, if it is installed and on: then earlier calls get a "Notes" button.
+const notesOn = () => { try { return !!(api.pluginInfo && api.events && api.pluginInfo('live-notes').running); } catch { return false; } };
 let wasSpeaking = false;
 function tellSpeaking() {
   const speaking = waiting > 0 || [...live.values()].some(e => e.segmenters.local.length > 0 || e.segmenters.remote.length > 0);
@@ -259,6 +264,8 @@ module.exports = {
       return true;
     });
     api.handle('state', snapshot);
+    api.handle('selected', id => { publish('selected', id ? earlier(id) : null); return true; });
+    api.handle('notes', id => { const c = earlier(id); if (c) publish('notes', c); return !!c; });
     api.handle('remove', id => { store.remove(id); refresh(); });
     // The page can't write to the clipboard itself (the app only grants pages media permissions).
     api.handle('copy', text => { require('electron').clipboard.writeText(String(text)); return true; });
