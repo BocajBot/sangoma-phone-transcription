@@ -1,8 +1,8 @@
 {
   "id": "transcription",
   "name": "Call Transcription",
-  "version": "0.7.0",
-  "description": "Live transcripts of your calls, using a Whisper server you host yourself.",
+  "version": "0.9.0",
+  "description": "Live transcripts of your calls, word by word as they are said, using a Whisper server you host yourself.",
   "main": "main.js",
   "audio": true,
   "actions": [
@@ -167,6 +167,28 @@
       "showIf": {
         "fallbackEnabled": true
       }
+    },
+    {
+      "key": "greeting",
+      "type": "text",
+      "label": "How you answer the phone",
+      "default": "",
+      "placeholder": "e.g. Agile, it's Jacob",
+      "help": "Said quickly as a call connects, a greeting is misheard nearly every time. Your first sentence on a call that rang here is checked against this and written this way when it fits the sound. Needs a server that supports it (x-expect); OpenAI-style servers get it as a prompt."
+    },
+    {
+      "key": "live",
+      "type": "boolean",
+      "label": "Show words while they are being said",
+      "default": true,
+      "help": "On: the sentence in progress is sent to the server about once a second, and its words so far show in the transcript until the finished sentence replaces them. This is more work for the server. Off: a sentence shows once the speaker pauses."
+    },
+    {
+      "key": "keepTests",
+      "type": "boolean",
+      "label": "Keep test transcriptions",
+      "default": false,
+      "help": "The Test button on the Transcripts page transcribes your microphone without a call. Off: what a test wrote is gone when the test is closed, and is never written to a file. On: tests stay in the list like calls."
     },
     {
       "key": "openOnCall",

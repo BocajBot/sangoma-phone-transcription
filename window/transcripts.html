@@ -24,21 +24,26 @@
   #lines { flex: 1; overflow-y: auto; padding: 12px 14px; }
   .line { margin: 0 0 10px; max-width: 80%; padding: 7px 10px; border-radius: 10px; background: rgba(127, 127, 127, .14); }
   .line.you { margin-left: auto; background: rgba(21, 143, 207, .18); }
+  .line.partial { font-style: italic; opacity: .8; }
+  .line.partial b { font-style: normal; }
+  .line.partial::after { content: ' …'; color: var(--muted); }
   .line b { display: block; font-size: 11.5px; color: var(--muted); font-weight: 600; }
   #status { padding: 6px 14px; border-top: 1px solid var(--line); font-size: 12.5px; }
   #status.error { color: var(--live); }
+  #lines .hint { color: var(--muted); }
+  button.small.on { border-color: var(--live); color: var(--live); }
   button.small { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 5px; background: ButtonFace; color: ButtonText; cursor: pointer; }
 </style>
 </head>
 <body>
 <nav id="list"></nav>
 <main>
-  <header><div id="title" class="muted">No conversation selected</div><button class="small" id="copy" hidden>Copy</button><button class="small" id="remove" hidden>Delete</button></header>
+  <header><div id="title" class="muted">No conversation selected</div><button class="small" id="test" title="Transcribe your microphone without a call, to try it out">Test</button><button class="small" id="copy" hidden>Copy</button><button class="small" id="remove" hidden>Delete</button></header>
   <div id="lines"></div>
   <div id="status" class="muted"></div>
 </main>
 <script>
-let state = { conversations: [], liveIds: [] }, selected = null, follow = true;
+let state = { conversations: [], liveIds: [], partials: [] }, selected = null, follow = true;
 const $ = id => document.getElementById(id);
 const time = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const day = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -53,6 +58,20 @@ function length(ms) {
 const cutOff = (c, live) => !live && !c.endedAt && c.lines.length > 0;
 const lengthOf = (c, live) => (live ? length(Date.now() - c.startedAt) : c.endedAt ? length(c.endedAt - c.startedAt) : cutOff(c, live) ? `~${length(c.lines.at(-1).at - c.startedAt)}` : '');
 const lenSpan = (c, live) => Object.assign(document.createElement('span'), { className: 'len', textContent: lengthOf(c, live), title: cutOff(c, live) ? 'Sangoma Phone closed before this call ended: length up to the last line' : 'Call length' });
+
+const nearEnd = el => el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+
+// More words of a sentence that is still being said. Only its own text changes, so the rest of the
+// page stays as it is (a selection, the scroll position when reading further up).
+function saying(p) {
+  const known = (state.partials || []).find(x => x.id === p.id && x.channel === p.channel);
+  state.partials = [...(state.partials || []).filter(x => x !== known), p];
+  const lines = $('lines'), el = p.id === selected && lines.querySelector(`[data-partial="${p.channel}"]`);
+  if (!el || !known || known.seq !== p.seq) { render(); return; }
+  const atEnd = nearEnd(lines);
+  el.lastChild.data = p.text;
+  if (atEnd) lines.scrollTop = lines.scrollHeight;
+}
 
 function render() {
   const live = new Set(state.liveIds);
@@ -77,18 +96,28 @@ function render() {
   if (c) $('title').append(' ', lenSpan(c, live.has(c.id)));
   $('title').dataset.id = c ? c.id : '';
   $('copy').hidden = $('remove').hidden = !c;
-  const lines = $('lines'), atEnd = lines.scrollHeight - lines.scrollTop - lines.clientHeight < 60;
+  const lines = $('lines'), atEnd = nearEnd(lines);
   lines.replaceChildren();
-  for (const l of c ? c.lines : []) {
+  // The sentences still being said stand among the finished ones, in the order they were begun.
+  const saying = c ? (state.partials || []).filter(p => p.id === c.id) : [];
+  for (const l of c ? [...c.lines, ...saying].sort((a, b) => a.at - b.at) : []) {
     const p = document.createElement('p');
-    p.className = 'line' + (l.speaker === 'You' ? ' you' : '');
+    p.className = 'line' + (l.speaker === 'You' ? ' you' : '') + (l.seq ? ' partial' : '');
+    if (l.seq) p.dataset.partial = l.channel;
     p.append(Object.assign(document.createElement('b'), { textContent: `${l.speaker} · ${time(l.at)}` }), l.text);
     lines.append(p);
   }
+  if (c && c.id === state.testId && !lines.firstChild) {
+    lines.append(Object.assign(document.createElement('p'), { className: 'hint', textContent: `Say something: your words appear here as they are heard. ${state.keepTests ? 'This test stays in the list when you stop it.' : 'This test is gone when you stop it or leave the page.'}` }));
+  }
   if (atEnd) lines.scrollTop = lines.scrollHeight;
+  $('test').textContent = state.testId ? 'Stop test' : 'Test';
+  $('test').className = 'small' + (state.testId ? ' on' : '');
+  if (mic && !state.testId) closeMic();  // the test was ended elsewhere (a call came in, nothing was said for long)
   const status = $('status');
-  status.className = state.error || state.noAudio ? 'error' : 'muted';
-  status.textContent = state.noAudio ? 'No audio is arriving from this call. Switch the plugin off and on under Plugins; if that does not help, the app needs a restart after the call.'
+  status.className = notice || state.error || state.noAudio ? 'error' : 'muted';
+  status.textContent = notice ? notice
+    : state.noAudio ? 'No audio is arriving from this call. Switch the plugin off and on under Plugins; if that does not help, the app needs a restart after the call.'
     : state.error ? `Transcription problem: ${state.error}`
     : state.server && state.server.off ? 'Transcription is off: both speech-to-text servers are switched off under Plugins.'
     : state.server && state.server.using === 'fallback' && !state.server.mainOff ? `Using the second server: ${state.server.mainError || 'the first one is not answering'}`
@@ -104,6 +133,47 @@ $('copy').onclick = () => {
     setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
   }).catch(e => { $('status').className = 'error'; $('status').textContent = `Could not copy: ${e.message}`; });
 };
+// The test: the microphone, as 16-bit samples at 16 kHz, goes to the plugin for as long as it runs.
+let mic = null, notice = '';
+function closeMic() {
+  if (!mic) return;
+  const { stream, ctx } = mic;
+  mic = null;
+  for (const t of stream.getTracks()) t.stop();
+  ctx.close().catch(() => {});
+}
+const problem = e => String(e && e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+async function startTest() {
+  notice = '';
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { notice = `Can't use the microphone: ${problem(e)}`; render(); return; }
+  try { selected = await window.plugin.invoke('testStart'); follow = true; }
+  catch (e) { for (const t of stream.getTracks()) t.stop(); notice = `Can't start a test: ${problem(e)}`; render(); return; }
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  const node = ctx.createScriptProcessor(4096, 1, 1), silent = ctx.createGain();
+  silent.gain.value = 0;  // the node only runs when it leads to the output; nothing is to be heard
+  const step = ctx.sampleRate / 16000;  // 1, unless the browser would not give 16 kHz
+  node.onaudioprocess = e => {
+    if (!mic) return;
+    const f = e.inputBuffer.getChannelData(0), pcm = new Int16Array(Math.floor(f.length / step));
+    for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-1, Math.min(1, f[Math.floor(i * step)])) * 32767;
+    window.plugin.invoke('testAudio', pcm.buffer).then(ok => { if (!ok) closeMic(); }).catch(() => {});
+  };
+  ctx.createMediaStreamSource(stream).connect(node);
+  node.connect(silent);
+  silent.connect(ctx.destination);
+  mic = { stream, ctx };
+}
+function stopTest() {
+  closeMic();
+  window.plugin.invoke('testStop').catch(() => {});
+}
+$('test').onclick = () => (state.testId ? stopTest() : startTest());
+// Leaving the page closes the test: the microphone is never left open behind another page.
+document.addEventListener('visibilitychange', () => { if (document.hidden && mic) stopTest(); });
+window.addEventListener('pagehide', () => { if (mic) stopTest(); });
+
 // Two clicks instead of a system dialog: the first arms the button for three seconds.
 let armed = null;
 $('remove').onclick = () => {
@@ -129,6 +199,7 @@ setInterval(() => {
   }
 }, 1000);
 window.plugin.on('state', s => { state = s; render(); });
+window.plugin.on('partial', saying);
 window.plugin.invoke('state').then(s => { state = s; render(); });
 </script>
 </body>

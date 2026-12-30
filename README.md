@@ -38,6 +38,9 @@ To update: `git pull` in that folder, then switch the plugin off and on (or rest
 | How the server takes audio | A WAV file as the request body, or OpenAI style (`/v1/audio/transcriptions`) |
 | Secret header name, Secret | Sent with every request if the server wants one (default header: `x-local-secret`) |
 | Use a second server | Its own address, endpoint, style and secret. Utterances go there while the first server is away, or always when the first is switched off; the first is tried again every 30 seconds. The Transcripts page says when the second one is in use |
+| How you answer the phone | E.g. `Agile, it's Jacob`. Said quickly while the call connects, a greeting is misheard nearly every time. The first thing you say on a call that rang here (within 6 seconds of answering) is sent with it, and the server writes your greeting when it fits the sound (see below). Blank: off |
+| Show words while they are being said | On by default. The sentence in progress is sent to the server about once a second and its words so far show in the transcript, in italics, until the finished sentence replaces them when the speaker pauses. The last word or two can change as more is heard. More work for the server (see below). Off: a sentence shows once the speaker pauses |
+| Keep test transcriptions | Off by default: what a test wrote (see below) is gone when the test is closed, and is never written to a file. On: tests stay in the list like calls, and are saved if transcripts are |
 | Switch to Transcripts when a call starts | Off by default, so the call screen stays in front |
 | Save transcripts on this computer | On: one JSON file per call in the folder you choose. Off: kept in memory until the app closes |
 | Memory transcripts may use | Only when not saving: a share of this computer's memory, 85% at most. When it is full, the oldest conversations are dropped (the window says how many) |
@@ -54,6 +57,33 @@ uv run server/asr_server.py --host 0.0.0.0 --port 8790 --secret "$(openssl rand 
 `--model large-v3-turbo` on a GPU is the default; on a machine without one try
 `--model small.en --device cpu --compute-type int8`. `--host 0.0.0.0` serves your whole network:
 always set `--secret` then, and give coworkers the address and the secret for their plugin settings.
+
+### Your greeting
+
+With "How you answer the phone" filled in, your first sentence on a call that rang here goes to a WAV-style
+server with the header `x-expect: <greeting, URL-encoded>`, and to an OpenAI-style one as `prompt`.
+A server that supports it should answer with the greeting only when it fits the sound: one way is to have
+the model score the greeting against the audio and compare that with what it heard. A server without it
+ignores the header.
+
+### Trying it without a call
+
+**Test** on the Transcripts page opens an empty transcript and transcribes your microphone into it, the
+way a call is transcribed, so the server, the settings and the speed can be checked without phoning
+anyone. **Stop test** closes it; so does leaving the page, a call you answer, and two minutes in which
+nothing is said, so the microphone is never left open. A closed test is wiped unless "Keep test
+transcriptions" is on.
+
+### Words while they are said
+
+With "Show words while they are being said" on, the audio of the sentence in progress is sent again each
+time it has grown by 0.6 seconds: one such request at a time, the caller's side first, and none while a
+finished sentence waits to be transcribed. A sentence is cut at 12 seconds, so no request is longer than
+that. A WAV-style server gets these requests with the header `x-partial: 1`; it needs nothing special
+and may ignore it. The server works for as long as someone speaks instead of once per sentence: on a
+CPU that takes about a second for a sentence, the words follow the speaker by about a second. If the
+server can't keep up, the words come later but nothing is lost; switch the setting off to go back to one
+request per sentence.
 
 ### Servers that load their model on demand
 

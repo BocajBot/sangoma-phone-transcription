@@ -198,7 +198,7 @@ test('plugin: the model is asked for when a call rings, and let go after a call 
   };
   const { EventEmitter } = require('node:events');
   const calls = new EventEmitter(), audio = new EventEmitter();
-  const settings = { serverEnabled: false, server: '', fallbackEnabled: true, fallbackServer: 'http://asr:8787', fallbackEndpoint: '/transcribe', fallbackApi: 'raw', saveLocally: false, memoryPercent: 2 };
+  const settings = { serverEnabled: false, server: '', fallbackEnabled: true, fallbackServer: 'http://asr:8787', fallbackEndpoint: '/transcribe', fallbackApi: 'raw', saveLocally: false, memoryPercent: 2, live: false };
   const api = {
     settings: { get: () => settings, onChange() {} }, calls: { on: (n, f) => calls.on(n, f), list: () => [] },
     audio: { on: f => audio.on('pcm', f) }, handle() {}, onAction() {}, send() {}, log() {}, system: { totalMemory: 1e9 },
@@ -226,4 +226,272 @@ test('plugin: the model is asked for when a call rings, and let go after a call 
     plugin.deactivate();
     globalThis.fetch = realFetch;
   }
+});
+
+test('servers: the expected words go along as x-expect (WAV servers) or as the prompt (OpenAI style)', async () => {
+  const { createClient } = require('../lib/servers');
+  const seen = [];
+  const fetchImpl = async (url, o) => { seen.push(o.body instanceof FormData ? `prompt=${o.body.get('prompt')}` : `x-expect=${o.headers['x-expect']}`); return { ok: true, json: async () => ({ text: 'x' }) }; };
+  const settings = { server: 'http://main', endpoint: '/transcribe', api: 'raw' };
+  const c = createClient(() => settings, { fetchImpl });
+  await c.transcribe(new Int16Array(1600), { expect: "Agile, it's Jacob" });
+  await c.transcribe(new Int16Array(1600));
+  settings.api = 'openai';
+  await c.transcribe(new Int16Array(1600), { expect: "Agile, it's Jacob" });
+  await c.transcribe(new Int16Array(1600));
+  assert.deepEqual(seen, ["x-expect=Agile%2C%20it's%20Jacob", 'x-expect=undefined', "prompt=Agile, it's Jacob", 'prompt=null']);
+});
+
+test('plugin: the greeting goes with the first thing said on a call that rang here, and only then', async () => {
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, o) => {
+    if (url.endsWith('/transcribe')) sent.push(o.headers['x-expect'] ? decodeURIComponent(o.headers['x-expect']) : '-');
+    return { ok: true, status: 200, json: async () => ({ text: 'hello' }) };
+  };
+  const { EventEmitter } = require('node:events');
+  const calls = new EventEmitter(), audio = new EventEmitter();
+  const settings = { serverEnabled: false, fallbackEnabled: true, fallbackServer: 'http://asr:8787', fallbackEndpoint: '/transcribe', fallbackApi: 'raw', saveLocally: false, memoryPercent: 2, live: false, greeting: " Agile, it's Jacob " };
+  const api = {
+    settings: { get: () => settings, onChange() {} }, calls: { on: (n, f) => calls.on(n, f), list: () => [] },
+    audio: { on: f => audio.on('pcm', f) }, handle() {}, onAction() {}, send() {}, log() {}, system: { totalMemory: 1e9 },
+  };
+  const say = (callId, channel) => {  // a second of speech and the pause after it
+    audio.emit('pcm', { callId, channel, pcm: new Int16Array(16 * 1000).fill(3000) });
+    audio.emit('pcm', { callId, channel, pcm: new Int16Array(16 * 800) });
+  };
+  delete require.cache[require.resolve('../main')];
+  const plugin = require('../main');
+  try {
+    plugin.activate(api);
+    calls.emit('start', { id: 'in', state: 'ringing' });
+    calls.emit('update', { id: 'in', state: 'onThePhone' });
+    say('in', 'remote'); say('in', 'local'); say('in', 'local');
+    calls.emit('end', { id: 'in', state: 'ended' });
+    calls.emit('start', { id: 'out', state: 'dialing' });
+    calls.emit('update', { id: 'out', state: 'onThePhone' });
+    say('out', 'local');
+    calls.emit('end', { id: 'out', state: 'ended' });
+    const realNow = Date.now;
+    let ahead = 0;
+    Date.now = () => realNow() + ahead;  // in place before the call, so its segmenters read it too
+    try {
+      calls.emit('start', { id: 'late', state: 'ringing' });
+      calls.emit('update', { id: 'late', state: 'onThePhone' });
+      ahead = 7000;  // the user only speaks 7 s after answering
+      say('late', 'local');
+      calls.emit('end', { id: 'late', state: 'ended' });
+    } finally { Date.now = realNow; }
+    await settle(50);
+    assert.deepEqual(sent, ['-', "Agile, it's Jacob", '-', '-', '-'], 'caller, greeting, then later sentences, a dialled call and a late first sentence go without');
+  } finally {
+    plugin.deactivate();
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('segmenter: the sentence in progress can be looked at; sound that was no speech is reported as dropped', () => {
+  const out = [], dropped = [];
+  const s = new Segmenter(u => out.push(u), { onDrop: seq => dropped.push(seq), now: () => 5000 });
+  assert.equal(s.peek(), null, 'nothing before anyone speaks');
+  s.push(chunk(100, 0));
+  s.push(chunk(100, 3000));
+  for (let i = 0; i < 8; i++) s.push(chunk(100, 0));              // a click, then silence: thrown away
+  assert.deepEqual(dropped, [1]);
+  assert.equal(s.peek(), null);
+  for (let i = 0; i < 10; i++) s.push(chunk(100, 3000));
+  s.push(chunk(100, 0));
+  const p = s.peek();
+  assert.deepEqual([p.seq, p.startedAt, p.speech, p.quiet, p.length], [2, 5000, 16000, 1600, 16 * (100 + 1000 + 100)]);
+  assert.equal(p.pcm().length, p.length);
+  for (let i = 0; i < 6; i++) s.push(chunk(100, 0));
+  assert.equal(out.length, 1);
+  assert.equal(out[0].seq, 2, 'the finished sentence carries the same number');
+  assert.equal(p.pcm().length, p.length, 'a look taken earlier still gives what it saw');
+  assert.deepEqual(dropped, [1]);
+});
+
+test('servers: a sentence in progress goes to the server in use, marked x-partial, and a failure changes nothing', async () => {
+  const { createClient } = require('../lib/servers');
+  const seen = [];
+  let down = false;
+  const fetchImpl = async (url, o) => {
+    seen.push(`${url} ${o.headers['x-partial'] || '-'}`);
+    if (down) throw new Error('down');
+    return { ok: true, json: async () => ({ text: ' so far ' }) };
+  };
+  const settings = { server: 'http://main', endpoint: '/transcribe', api: 'raw', fallbackEnabled: true, fallbackServer: 'http://second', fallbackEndpoint: '/transcribe', fallbackApi: 'raw' };
+  const c = createClient(() => settings, { fetchImpl });
+  assert.equal(await c.peek(new Int16Array(1600)), 'so far');
+  down = true;
+  await assert.rejects(c.peek(new Int16Array(1600)));
+  assert.deepEqual(seen, ['http://main/transcribe 1', 'http://main/transcribe 1'], 'not passed on to the second server');
+  assert.deepEqual(c.status(), { using: 'main', mainError: null, mainOff: false, off: false });
+  settings.serverEnabled = false; settings.fallbackEnabled = false;
+  await assert.rejects(c.peek(new Int16Array(1600)), /switched off/);
+});
+
+// A plugin on a stand-in app. hear(url, o) answers a request to the speech-to-text server.
+function standIn(settings, hear) {
+  const { EventEmitter } = require('node:events');
+  const calls = new EventEmitter(), audio = new EventEmitter(), sent = [], handlers = {};
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, o) => ({ ok: true, status: 200, json: async () => (url.endsWith('/transcribe') ? await hear(url, o) : {}) });
+  const api = {
+    settings: { get: () => settings, onChange() {} }, calls: { on: (n, f) => calls.on(n, f), list: () => [] },
+    audio: { on: f => audio.on('pcm', f) }, handle: (n, f) => { handlers[n] = f; }, onAction() {}, send: (n, d) => sent.push([n, d]), log() {}, system: { totalMemory: 1e9 },
+  };
+  delete require.cache[require.resolve('../main')];
+  const plugin = require('../main');
+  plugin.activate(api);
+  return { calls, sent, state: () => handlers.state(), invoke: (n, ...a) => handlers[n](...a), stop() { plugin.deactivate(); globalThis.fetch = realFetch; },
+    feed: (callId, channel, ms, level) => { for (let i = 0; i < ms / 100; i++) audio.emit('pcm', { callId, channel, pcm: chunk(100, level) }); } };
+}
+const base = { serverEnabled: false, fallbackEnabled: true, fallbackServer: 'http://asr:8787', fallbackEndpoint: '/transcribe', fallbackApi: 'raw', saveLocally: false, memoryPercent: 2 };
+
+test('plugin: the words of a sentence show while it is said, and the finished sentence replaces them', async () => {
+  const asked = [];
+  const app = standIn({ ...base }, async (url, o) => {
+    const samples = (o.body.length - 44) / 2;
+    asked.push(`${o.headers['x-partial'] ? 'partial' : 'final'} ${Math.round(samples / 1600) / 10}s`);
+    return { text: o.headers['x-partial'] ? `so far ${asked.length}` : 'The whole sentence.' };
+  });
+  try {
+    app.calls.emit('start', { id: 'c', state: 'onThePhone' });
+    app.feed('c', 'remote', 400, 3000);
+    await settle(5);
+    assert.deepEqual([...asked], [], 'not before half a second of speech');
+    app.feed('c', 'remote', 200, 3000);
+    await settle(5);
+    assert.deepEqual([...asked], ['partial 0.5s']);
+    app.feed('c', 'remote', 400, 3000);
+    await settle(5);
+    assert.deepEqual([...asked], ['partial 0.5s'], 'not again before there is 0.6 s more to hear');
+    app.feed('c', 'remote', 100, 3000);
+    await settle(5);
+    assert.deepEqual([...asked], ['partial 0.5s', 'partial 1.1s']);
+    const partial = app.sent.filter(([n]) => n === 'partial').map(([, d]) => d);
+    assert.deepEqual(partial.map(p => [p.channel, p.speaker, p.seq, p.text]), [['remote', 'Caller', 1, 'so far 1'], ['remote', 'Caller', 1, 'so far 2']]);
+    const s = app.state();
+    assert.equal(s.partials.length, 1, 'a page opened now gets the words too');
+    assert.equal(s.partials[0].id, s.conversations.at(-1).id);
+    assert.equal(s.conversations.at(-1).lines.length, 0);
+    app.feed('c', 'remote', 700, 0);  // the speaker pauses
+    await settle(5);
+    assert.equal(asked.at(-1), 'final 1.8s');
+    assert.equal(asked.length, 3, 'nothing more is asked once the pause has lasted');
+    const after = app.state();
+    assert.deepEqual(after.partials, []);
+    assert.deepEqual(after.conversations.at(-1).lines.map(l => l.text), ['The whole sentence.']);
+    assert.deepEqual(app.sent.at(-1)[0], 'state');
+    assert.deepEqual(app.sent.at(-1)[1].partials, [], 'the page is told the words are replaced');
+  } finally { app.stop(); }
+});
+
+test('plugin: words that arrive after their sentence is finished are not shown; a click leaves nothing', async () => {
+  let release;
+  const app = standIn({ ...base }, async (url, o) => {
+    if (!o.headers['x-partial']) return { text: 'Done.' };
+    await new Promise(r => { release = r; });  // the server is slow with the words so far
+    return { text: 'late words' };
+  });
+  try {
+    app.calls.emit('start', { id: 'c', state: 'onThePhone' });
+    app.feed('c', 'local', 600, 3000);
+    app.feed('c', 'local', 700, 0);
+    await settle(5);
+    assert.deepEqual(app.state().conversations.at(-1).lines.map(l => `${l.speaker}: ${l.text}`), ['You: Done.']);
+    release();
+    await settle(5);
+    assert.deepEqual(app.state().partials, []);
+    assert.equal(app.sent.filter(([n]) => n === 'partial').length, 0);
+  } finally { app.stop(); }
+});
+
+test('plugin: with the setting off, or while the finished sentence fails, the old behaviour and the words seen are kept', async () => {
+  const asked = [];
+  const settings = { ...base, live: false };
+  let fail = false;
+  const app = standIn(settings, async (url, o) => {
+    asked.push(o.headers['x-partial'] ? 'partial' : 'final');
+    if (fail && !o.headers['x-partial']) throw new Error('down');
+    return { text: o.headers['x-partial'] ? 'words seen' : 'Final.' };
+  });
+  try {
+    app.calls.emit('start', { id: 'c', state: 'onThePhone' });
+    app.feed('c', 'remote', 2000, 3000);
+    app.feed('c', 'remote', 700, 0);
+    await settle(5);
+    assert.deepEqual([...asked], ['final'], 'off: one request per sentence');
+    settings.live = true; fail = true;
+    app.feed('c', 'remote', 1000, 3000);
+    await settle(5);
+    app.feed('c', 'remote', 700, 0);
+    await settle(5);
+    assert.deepEqual([...asked], ['final', 'partial', 'partial', 'final'], 'the second look is at the start of the pause, with the whole sentence');
+    assert.deepEqual(app.state().conversations.at(-1).lines.map(l => l.text), ['Final.', 'words seen']);
+    assert.deepEqual(app.state().partials, []);
+  } finally { app.stop(); }
+});
+
+test('plugin: a test transcribes the microphone without a call and is gone when it is closed, files and all', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'transcripts-'));
+  const settings = { ...base, saveLocally: true, folder };
+  const app = standIn(settings, async (url, o) => ({ text: o.headers['x-partial'] ? 'testing one' : 'Testing one two.' }));
+  const speak = ms => { for (let i = 0; i < ms / 100; i++) app.invoke('testAudio', chunk(100, 3000).buffer); };
+  const pause = () => { for (let i = 0; i < 7; i++) app.invoke('testAudio', chunk(100, 0).buffer); };
+  try {
+    assert.equal(app.invoke('testAudio', chunk(100, 3000).buffer), false, 'no test: the page is told so');
+    const id = app.invoke('testStart');
+    assert.equal(app.invoke('testStart'), id, 'one test at a time');
+    let s = app.state();
+    assert.deepEqual([s.testId, s.keepTests, s.conversations.at(-1).display, s.liveIds.includes(id)], [id, false, 'Transcription test', true]);
+    speak(1000);
+    await settle(5);
+    assert.deepEqual(app.state().partials.map(p => [p.id, p.speaker, p.text]), [[id, 'You', 'testing one']], 'words show while they are said');
+    pause();
+    await settle(5);
+    assert.deepEqual(app.state().conversations.at(-1).lines.map(l => `${l.speaker}: ${l.text}`), ['You: Testing one two.']);
+    assert.deepEqual(fs.readdirSync(folder), [], 'nothing of a test is written');
+    app.invoke('testStop');
+    await settle(5);
+    s = app.state();
+    assert.deepEqual([s.testId, s.conversations.length, s.liveIds.length], [null, 0, 0], 'closed: wiped');
+    assert.deepEqual(fs.readdirSync(folder), []);
+    assert.equal(app.invoke('testAudio', chunk(100, 3000).buffer), false);
+
+    settings.keepTests = true;  // the option to keep them
+    const kept = app.invoke('testStart');
+    speak(1000); pause();
+    await settle(5);
+    app.invoke('testStop');
+    await settle(5);
+    s = app.state();
+    assert.deepEqual(s.conversations.map(c => [c.id, c.lines.length, c.endedAt > 0]), [[kept, 1, true]], 'kept in the list');
+    assert.equal(fs.readdirSync(folder).length, 1, 'and saved like a call');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(folder, fs.readdirSync(folder)[0]), 'utf8')).temp, undefined);
+  } finally { app.stop(); fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('plugin: a call ends a test, and no test starts during a call or with the servers off', async () => {
+  const settings = { ...base };
+  const app = standIn(settings, async () => ({ text: 'Words.' }));
+  try {
+    const id = app.invoke('testStart');
+    for (let i = 0; i < 10; i++) app.invoke('testAudio', chunk(100, 3000).buffer);
+    app.calls.emit('start', { id: 'real', state: 'ringing' });
+    assert.equal(app.state().testId, id, 'ringing alone leaves it');
+    app.calls.emit('update', { id: 'real', state: 'onThePhone' });
+    assert.equal(app.invoke('testAudio', chunk(100, 3000).buffer), false, 'the page lets go of the microphone');
+    await settle(5);
+    const s = app.state();
+    assert.equal(s.testId, null);
+    assert.deepEqual(s.conversations.map(c => c.id.split('-')[0]), ['real'], 'the test is gone, the call is there');
+    assert.throws(() => app.invoke('testStart'), /call is in progress/);
+    app.calls.emit('end', { id: 'real', state: 'ended' });
+    await settle(5);
+    settings.fallbackEnabled = false;
+    assert.throws(() => app.invoke('testStart'), /switched off/);
+    assert.equal(app.invoke('testAudio', 'not audio'), false);
+  } finally { app.stop(); }
 });
