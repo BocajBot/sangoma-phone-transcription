@@ -168,7 +168,7 @@ test('holds: the server hears when a call rings, again while it lasts, and when 
   const h = createHolds(() => servers, { fetchImpl, every: 20 });
   h.start('7 1'); h.start('7 1');
   assert.deepEqual(sent, ['PUT http://a:1/calls/7%201 {"x-local-secret":"s"}'], 'once per call; OpenAI-style servers are left out');
-  await settle(70);
+  for (let i = 0; i < 100 && sent.length < 3; i++) await settle(20);  // a busy computer runs timers late
   assert.ok(sent.length >= 3 && sent.every(l => l.startsWith('PUT http://a:1/')), 'repeated while the call goes on');
   await h.end('7 1', { unload: true });
   assert.equal(sent.at(-1), 'DELETE http://a:1/calls/7%201?unload=1 {"x-local-secret":"s"}');
@@ -366,12 +366,12 @@ test('plugin: the words of a sentence show while it is said, and the finished se
     assert.deepEqual([...asked], ['partial 0.5s']);
     app.feed('c', 'remote', 400, 3000);
     await settle(5);
-    assert.deepEqual([...asked], ['partial 0.5s'], 'not again before there is 0.6 s more to hear');
+    assert.deepEqual([...asked], ['partial 0.5s', 'partial 0.8s'], 'one request at a time: not again while one is out');
     app.feed('c', 'remote', 100, 3000);
     await settle(5);
-    assert.deepEqual([...asked], ['partial 0.5s', 'partial 1.1s']);
+    assert.deepEqual([...asked], ['partial 0.5s', 'partial 0.8s', 'partial 1.1s']);
     const partial = app.sent.filter(([n]) => n === 'partial').map(([, d]) => d);
-    assert.deepEqual(partial.map(p => [p.channel, p.speaker, p.seq, p.text]), [['remote', 'Caller', 1, 'so far 1'], ['remote', 'Caller', 1, 'so far 2']]);
+    assert.deepEqual(partial.map(p => [p.channel, p.speaker, p.seq, p.text]), [['remote', 'Caller', 1, 'so far 1'], ['remote', 'Caller', 1, 'so far 2'], ['remote', 'Caller', 1, 'so far 3']]);
     const s = app.state();
     assert.equal(s.partials.length, 1, 'a page opened now gets the words too');
     assert.equal(s.partials[0].id, s.conversations.at(-1).id);
@@ -379,7 +379,7 @@ test('plugin: the words of a sentence show while it is said, and the finished se
     app.feed('c', 'remote', 700, 0);  // the speaker pauses
     await settle(5);
     assert.equal(asked.at(-1), 'final 1.8s');
-    assert.equal(asked.length, 3, 'nothing more is asked once the pause has lasted');
+    assert.deepEqual([...asked], ['partial 0.5s', 'partial 0.8s', 'partial 1.1s', 'partial 1.4s', 'final 1.8s'], 'once more at the start of the pause, then nothing until the sentence is finished');
     const after = app.state();
     assert.deepEqual(after.partials, []);
     assert.deepEqual(after.conversations.at(-1).lines.map(l => l.text), ['The whole sentence.']);
@@ -493,5 +493,31 @@ test('plugin: a call ends a test, and no test starts during a call or with the s
     settings.fallbackEnabled = false;
     assert.throws(() => app.invoke('testStart'), /switched off/);
     assert.equal(app.invoke('testAudio', 'not audio'), false);
+  } finally { app.stop(); }
+});
+
+test('plugin: how often the words are asked for follows "Live text updates per second"', async () => {
+  const asked = [];
+  const settings = { ...base, liveRate: 1 };
+  const app = standIn(settings, async (url, o) => {
+    if (o.headers['x-partial']) asked.push(Math.round((o.body.length - 44) / 3200) / 10);
+    return { text: `words ${asked.length}` };
+  });
+  const speak = async times => { for (let i = 0; i < times; i++) { app.feed('c', 'remote', 200, 3000); await settle(5); } };
+  try {
+    app.calls.emit('start', { id: 'c', state: 'onThePhone' });
+    app.feed('c', 'remote', 500, 3000);
+    await settle(5);
+    await speak(6);  // up to 1.7 s
+    assert.deepEqual([...asked], [0.5, 1.5], 'once a second');
+    settings.liveRate = 4;
+    await speak(4);  // up to 2.5 s
+    assert.deepEqual(asked.slice(2), [1.8, 2.1, 2.4], 'four a second: each time a quarter second has been added (audio comes here in tenths)');
+    settings.liveRate = 99;
+    await speak(2);
+    assert.deepEqual(asked.slice(5), [2.7], 'never more than four');
+    delete settings.liveRate;
+    await speak(2);
+    assert.deepEqual(asked.slice(6), [3.0, 3.3], 'four when nothing is set');
   } finally { app.stop(); }
 });

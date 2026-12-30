@@ -1,7 +1,7 @@
 {
   "id": "transcription",
   "name": "Call Transcription",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "description": "Live transcripts of your calls, word by word as they are said, using a Whisper server you host yourself.",
   "main": "main.js",
   "audio": true,
@@ -181,7 +181,19 @@
       "type": "boolean",
       "label": "Show words while they are being said",
       "default": true,
-      "help": "On: the sentence in progress is sent to the server about once a second, and its words so far show in the transcript until the finished sentence replaces them. This is more work for the server. Off: a sentence shows once the speaker pauses."
+      "help": "On: the sentence in progress is sent to the server while it is being said, and its words so far show in the transcript until the finished sentence replaces them. This is more work for the server. Off: a sentence shows once the speaker pauses."
+    },
+    {
+      "key": "liveRate",
+      "type": "number",
+      "label": "Live text updates per second",
+      "default": 4,
+      "min": 1,
+      "max": 4,
+      "showIf": {
+        "live": true
+      },
+      "help": "How often the sentence in progress is sent to the server while someone speaks: 1 to 4 times a second (audio arrives four times a second, so that is the most). A server that needs longer to answer is asked as often as it answers. Lower it to give the server less work."
     },
     {
       "key": "keepTests",

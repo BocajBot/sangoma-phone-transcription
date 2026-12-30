@@ -41,6 +41,7 @@ To update: `git pull` in that folder, then switch the plugin off and on (or rest
 | How you answer the phone | E.g. `Agile, it's Jacob`. Said quickly while the call connects, a greeting is misheard nearly every time. The first thing you say on a call that rang here (within 6 seconds of answering) is sent with it, and the server writes your greeting when it fits the sound (see below). Blank: off |
 | Show words while they are being said | On by default. The sentence in progress is sent to the server about once a second and its words so far show in the transcript, in italics, until the finished sentence replaces them when the speaker pauses. The last word or two can change as more is heard. More work for the server (see below). Off: a sentence shows once the speaker pauses |
 | Keep test transcriptions | Off by default: what a test wrote (see below) is gone when the test is closed, and is never written to a file. On: tests stay in the list like calls, and are saved if transcripts are |
+| Live text updates per second | 1 to 4, 4 by default: how often the sentence in progress is sent while someone speaks. Audio arrives four times a second, so that is the most. A server that needs longer to answer is asked as often as it answers; lower the number to give the server less work |
 | Switch to Transcripts when a call starts | Off by default, so the call screen stays in front |
 | Save transcripts on this computer | On: one JSON file per call in the folder you choose. Off: kept in memory until the app closes |
 | Memory transcripts may use | Only when not saving: a share of this computer's memory, 85% at most. When it is full, the oldest conversations are dropped (the window says how many) |
@@ -98,14 +99,15 @@ transcriptions" is on.
 
 ### Words while they are said
 
-With "Show words while they are being said" on, the audio of the sentence in progress is sent again each
-time it has grown by 0.6 seconds: one such request at a time, the caller's side first, and none while a
-finished sentence waits to be transcribed. A sentence is cut at 12 seconds, so no request is longer than
-that. A WAV-style server gets these requests with the header `x-partial: 1`; it needs nothing special
-and may ignore it. The server works for as long as someone speaks instead of once per sentence: on a
-CPU that takes about a second for a sentence, the words follow the speaker by about a second. If the
-server can't keep up, the words come later but nothing is lost; switch the setting off to go back to one
-request per sentence.
+With "Show words while they are being said" on, the audio of the sentence in progress is sent again as
+it grows, as often as "Live text updates per second" says (4 by default: each time a quarter second
+has been added). One such request at a time, the caller's side first, and none while a finished sentence
+waits to be transcribed. A sentence is cut at 12 seconds, so no request is longer than that. A WAV-style
+server gets these requests with the header `x-partial: 1`; it needs nothing special and may ignore it.
+The server works for as long as someone speaks instead of once per sentence. One on a graphics card
+answers in about a tenth of a second and the words follow the speaker closely; one on a CPU takes up to
+a second or so per request and is simply asked as often as it answers. Nothing is lost either way;
+switch the setting off to go back to one request per sentence.
 
 ### Servers that load their model on demand
 

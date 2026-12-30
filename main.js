@@ -25,9 +25,13 @@ let testId = null;
 const TEST_NAME = 'Transcription test';
 const TEST_SILENT_MS = 5000;   // no audio from the page for this long: it was closed or left
 const TEST_IDLE_MS = 120000;   // nothing said for this long: the microphone is not left open
-// A sentence is looked at once it has this much speech in it, and again for each further STEP of
-// audio; not during a pause, where it is either about to end or has nothing new.
-const PEEK = { speech: 8000, step: 9600, quiet: 4800 };  // samples at 16 kHz: 0.5 s, 0.6 s, 0.3 s
+// A sentence is looked at once it has this much speech in it, and again as often as the settings say
+// ("Live text updates per second"); not during a pause, where it is either about to end or has nothing new.
+const PEEK = { speech: 8000, quiet: 4800 };  // samples at 16 kHz: 0.5 s, 0.3 s
+// How much more of a sentence there must be before it is looked at again. Audio arrives about four
+// times a second, so more often than that is not possible; a server that takes longer than this to
+// answer is asked as often as it answers.
+const peekStep = () => 16000 / Math.min(4, Math.max(1, Number(api.settings.get().liveRate) || 4));
 let lastError = null;
 let watchdog = null;
 
@@ -73,7 +77,7 @@ function peekNext() {
     for (const entry of live.values()) {
       const p = entry.segmenters[channel].peek(), last = entry.peeked[channel];
       if (!p || p.speech < PEEK.speech || p.quiet > PEEK.quiet) continue;
-      if (last.seq === p.seq && p.length - last.length < PEEK.step) continue;
+      if (last.seq === p.seq && p.length - last.length < peekStep()) continue;
       entry.peeked[channel] = { seq: p.seq, length: p.length };
       peeking = true;
       client.peek(p.pcm()).then(text => {
