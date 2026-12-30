@@ -332,14 +332,14 @@ test('servers: a sentence in progress goes to the server in use, marked x-partia
 });
 
 // A plugin on a stand-in app. hear(url, o) answers a request to the speech-to-text server.
-function standIn(settings, hear) {
+function standIn(settings, hear, more = {}) {
   const { EventEmitter } = require('node:events');
   const calls = new EventEmitter(), audio = new EventEmitter(), sent = [], handlers = {};
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url, o) => ({ ok: true, status: 200, json: async () => (url.endsWith('/transcribe') ? await hear(url, o) : {}) });
   const api = {
     settings: { get: () => settings, onChange() {} }, calls: { on: (n, f) => calls.on(n, f), list: () => [] },
-    audio: { on: f => audio.on('pcm', f) }, handle: (n, f) => { handlers[n] = f; }, onAction() {}, send: (n, d) => sent.push([n, d]), log() {}, system: { totalMemory: 1e9 },
+    audio: { on: f => audio.on('pcm', f) }, handle: (n, f) => { handlers[n] = f; }, onAction() {}, send: (n, d) => sent.push([n, d]), log() {}, system: { totalMemory: 1e9 }, ...more,
   };
   delete require.cache[require.resolve('../main')];
   const plugin = require('../main');
@@ -519,5 +519,25 @@ test('plugin: how often the words are asked for follows "Live text updates per s
     delete settings.liveRate;
     await speak(2);
     assert.deepEqual(asked.slice(6), [3.0, 3.3], 'four when nothing is set');
+  } finally { app.stop(); }
+});
+
+test('plugin: other plugins are told of the conversation and of whether someone is speaking', async () => {
+  const told = [];
+  const app = standIn({ ...base, live: false }, async () => ({ text: 'Hello there.' }), { events: { publish: (name, data) => told.push([name, name === 'speaking' ? data.speaking : `${data.live ? 'live' : 'over'} ${data.display} ${data.lines.map(l => `${l.speaker}: ${l.text}`).join(' / ')}`]) } });
+  try {
+    app.calls.emit('start', { id: 'c', display: 'Dana', state: 'onThePhone' });
+    app.feed('c', 'remote', 600, 3000);
+    app.feed('c', 'remote', 700, 0);
+    await settle(5);
+    app.calls.emit('end', { id: 'c', state: 'ended' });
+    await settle(5);
+    assert.deepEqual(told, [
+      ['conversation', 'live Dana '],
+      ['speaking', true],
+      ['conversation', 'live Dana Caller: Hello there.'],
+      ['speaking', false],
+      ['conversation', 'over Dana Caller: Hello there.'],
+    ]);
   } finally { app.stop(); }
 });

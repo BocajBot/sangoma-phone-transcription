@@ -112,6 +112,15 @@ answers in about a tenth of a second and the words follow the speaker closely; o
 a second or so per request and is simply asked as often as it answers. Nothing is lost either way;
 switch the setting off to go back to one request per sentence.
 
+### For other plugins
+
+In app builds with plugin API 6 this plugin publishes what it hears, for plugins that build on the
+transcript (Live Notes does): `conversation` (`{ id, callId, test, live, display, number, startedAt,
+endedAt, lines: [{ at, speaker, text }] }`: when a call is answered, with each finished sentence, and
+with `live: false` when the call is over) and `speaking` (`{ speaking }`: someone is in the middle of a
+sentence, or one is still being transcribed). Another plugin reads them with
+`api.events.on('transcription', 'conversation', fn)`.
+
 ### Servers that load their model on demand
 
 The plugin also tells a WAV-style server about each call, so one that loads its model only when it is

@@ -52,6 +52,21 @@ const snapshot = () => ({
 });
 const refresh = () => api.send('state', snapshot());
 
+// For other plugins (app builds with plugin API 6), e.g. one that keeps notes of the call:
+//   'conversation'  { id, callId, test, live, display, number, startedAt, endedAt, lines: [{ at, speaker, text }] }
+//                   when a call is answered, with each finished sentence, and when the call is over (live: false)
+//   'speaking'      { speaking }  someone is in the middle of a sentence, or one is still being transcribed
+const publish = (name, data) => { if (api.events) { try { api.events.publish(name, data); } catch (e) { api.log('publish failed:', e.message); } } };
+const tell = (entry, isLive) => {
+  const c = entry.conversation;
+  publish('conversation', { id: c.id, callId: c.callId, test: !!entry.test, live: isLive, display: c.display, number: c.number, startedAt: c.startedAt, endedAt: isLive ? null : (c.endedAt || Date.now()), lines: c.lines.map(l => ({ at: l.at, speaker: l.speaker, text: l.text })) });
+};
+let wasSpeaking = false;
+function tellSpeaking() {
+  const speaking = waiting > 0 || [...live.values()].some(e => e.segmenters.local.length > 0 || e.segmenters.remote.length > 0);
+  if (speaking !== wasSpeaking) publish('speaking', { speaking: wasSpeaking = speaking });
+}
+
 // In builds whose plugin host has it, the transcripts are an entry in the app's top bar (after Chat);
 // in older ones they get a window of their own.
 function openWindow() {
@@ -130,7 +145,7 @@ function startCall(call, { test = false } = {}) {
         try {
           const text = await transcribe(u.pcm, expect);
           lastError = null;
-          if (text) store.addLine(conversation, { at: u.startedAt, speaker: SPEAKER[channel], text });
+          if (text) { store.addLine(conversation, { at: u.startedAt, speaker: SPEAKER[channel], text }); tell(entry, live.get(call.id) === entry); }
         } catch (e) {
           lastError = e.message;
           api.log('transcription failed:', e.message);
@@ -141,11 +156,13 @@ function startCall(call, { test = false } = {}) {
         entry.pending--;
         waiting--;
         settle(entry, channel, u.seq);  // the line is in: the words shown meanwhile go
+        tellSpeaking();
         try { refresh(); } catch (e) { api.log('refresh failed:', e.message); }
       }).catch(e => api.log('queue step failed:', e && e.message));
     }, { onDrop: seq => { if (settle(entry, channel, seq)) refresh(); } });
   }
   live.set(call.id, entry);
+  tell(entry, true);
   if (!test && api.settings.get().openOnCall) openWindow();
   refresh();
 }
@@ -158,6 +175,8 @@ function endCall(call) {
   queue = queue.then(() => {
     holds.end(call.id);  // its last words are in: the server can let the model go when it likes
     const c = entry.conversation;
+    tell(entry, false);  // its last words are in
+    tellSpeaking();
     if (entry.test && api.settings.get().keepTests) delete c.temp;  // kept: from here on it is saved like a call
     if (c.lines.length && !c.temp) store.end(c, call.endedAt || Date.now());
     else store.remove(c.id);  // answered, but nothing was said; or a test, which goes when it is closed
@@ -173,6 +192,7 @@ function hear(callId, channel, pcm) {
   entry.audioAt = Date.now();
   if (!anyServer(api.settings.get())) return;  // both servers switched off: the audio goes nowhere
   entry.segmenters[channel].push(pcm);
+  tellSpeaking();
   peekNext();
 }
 
@@ -204,7 +224,7 @@ function samples(data) {
 module.exports = {
   activate(pluginApi) {
     api = pluginApi;
-    partials.clear(); waiting = 0; peeking = false; peekFailed = false; testId = null;
+    partials.clear(); waiting = 0; peeking = false; peekFailed = false; testId = null; wasSpeaking = false;
     store = new Store(storeOptions(api.settings.get()));
     client = createClient(() => api.settings.get());
     // The server is told when a call rings, so the model is ready before anyone speaks; and when it
